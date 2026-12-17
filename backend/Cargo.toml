@@ -20,6 +20,7 @@ sha2 = "0.10"
 # `avif` (Core could only encode AVIF, and it never decodes one to encode).
 image = { version = "=0.25.9", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
 fontdue = "=0.9.3"
+base64 = "0.22"
 
 [profile.release]
 opt-level = 3

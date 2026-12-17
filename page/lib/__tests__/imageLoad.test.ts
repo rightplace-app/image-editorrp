@@ -65,3 +65,17 @@ describe("describeImageLoadFailure", () => {
     expect(details.hint).toMatch(/corrupt|format|image data/i);
   });
 });
+
+describe("images outside the Resource's folder", () => {
+  it("treats only absolute paths as outside", async () => {
+    const { isOutsideFolder, describeOutsideFolder } = await import("../imageLoad.js");
+    expect(isOutsideFolder("/Users/a/b.png")).toBe(true);
+    expect(isOutsideFolder("C:\\a\\b.png")).toBe(true);
+    expect(isOutsideFolder("\\\\server\\b.png")).toBe(true);
+    expect(isOutsideFolder("b.png")).toBe(false);
+    expect(isOutsideFolder("sub/b.png")).toBe(false);
+    const details = describeOutsideFolder("/Users/a/b.png");
+    expect(details.stage).toBe("outside");
+    expect(details.title).toBe("Bring b.png in");
+  });
+});

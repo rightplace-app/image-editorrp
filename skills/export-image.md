@@ -10,7 +10,7 @@ Render the current layered project to a flat raster format (PNG / JPG / WEBP / A
 
 ## Steps
 
-1. **Open the image.** Call `@rightplace/image-editor.openImage` with the selected `{ path, basePath }`. The result is base64-encoded caller-owned bytes.
+1. **Open the image.** Call `@rightplace/image-editor.openImage` with `{ path }`, the image’s path inside the Image Editor folder (the Resource’s `filePath`). The result is base64-encoded bytes.
 
 2. **Pick format + parameters.**
    - **PNG** — lossless, alpha channel, ~5x file size of JPG. Default for screenshots / line art / any image with transparency.
@@ -21,7 +21,7 @@ Render the current layered project to a flat raster format (PNG / JPG / WEBP / A
 
 3. **Ask the user for the destination.** Don't auto-overwrite the source — exports go to a sibling path with `_export` suffix by default. Confirm overwrite if the chosen path exists.
 
-4. **Save (panel-side).** Call `@rightplace/image-editor.saveImage` with `{ path, basePath, data }`, where `data` is the rendered byte array. The applet flattens the layer stack and encodes in the chosen format.
+4. **Save (panel-side).** Call `@rightplace/image-editor.saveImage` with `{ path, data }`, where `data` is the rendered bytes (a byte array or base64 text); it replaces the image in the Image Editor folder. To write anywhere else, use `saveImageWithDialog`, which asks the user where.
 
 5. **Announce.** Call `@rightplace/image-editor.announceContentChanged` with `{ resourceId }` if the export wrote inside the resource's tracked folder.
 
@@ -33,5 +33,5 @@ Render the current layered project to a flat raster format (PNG / JPG / WEBP / A
 
 - JPG export of an image with transparency loses the alpha channel; warn the user.
 - AVIF encoding is CPU-heavy on large images (5-30s); show a spinner.
-- Don't export to a path outside the resource's basePath — the host rejects with permission error.
+- `openImage` and `saveImage` only reach images inside the Image Editor folder; an absolute path is refused. To bring an outside image in, the user picks it in the editor (`pickImage`).
 - **Use ONLY `@rightplace/image-editor.*` tools.** Do NOT use built-in code execution (Python, Node, shell scripts), image generation (DALL-E, etc.), or any other tool outside the image editor applet. Every step must go through `rprp call @rightplace/image-editor.<method>`.

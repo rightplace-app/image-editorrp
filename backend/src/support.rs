@@ -8,11 +8,6 @@ use sha2::{Digest, Sha256};
 
 pub type R = Result<Value, MethodError>;
 
-/// `ctx.invoke(cmd, args)` of the Node sidecar, through the command bridge.
-pub fn invoke(ctx: &Ctx, cmd: &str, args: Value) -> R {
-    Ok(ctx.op("core.invoke", json!({ "cmd": cmd, "args": args }))?)
-}
-
 /// JavaScript truthiness of a JSON value.
 pub fn truthy(v: &Value) -> bool {
     match v {
@@ -106,53 +101,6 @@ fn is_sep(c: char) -> bool {
 
 fn trim_trailing_seps(s: &str) -> &str {
     s.trim_end_matches(is_sep)
-}
-
-/// `pathBasename(path, fallback)`
-pub fn path_basename(path: &str, fallback: &str) -> String {
-    if path.is_empty() {
-        return fallback.to_owned();
-    }
-    let trimmed = trim_trailing_seps(path);
-    let last = trimmed.rsplit(is_sep).next().unwrap_or("");
-    if last.is_empty() {
-        fallback.to_owned()
-    } else {
-        last.to_owned()
-    }
-}
-
-/// `pathJoin(...segments)` over values that may not be strings. The
-/// TypeScript filtered the falsy segments first, then called `s.replace` on
-/// every kept segment that is not the first of a join that starts at the end.
-pub fn path_join(segments: &[Value]) -> Result<String, MethodError> {
-    let strings: Vec<String> = segments.iter().map(to_js_string).collect();
-    let windows = strings.iter().any(|s| s.contains('\\') || is_drive_prefix(s));
-    let separator = if windows { "\\" } else { "/" };
-    let original = segments.len();
-    let mut parts: Vec<String> = Vec::new();
-    for (i, segment) in segments.iter().filter(|s| truthy(s)).enumerate() {
-        if i > 0 || i + 1 < original {
-            // `s.replace` exists only on strings.
-            if !segment.is_string() {
-                return Err(MethodError::new("s.replace is not a function"));
-            }
-        }
-        let mut s = to_js_string(segment);
-        if i > 0 {
-            s = s.trim_start_matches(is_sep).to_owned();
-        }
-        if i + 1 < original {
-            s = trim_trailing_seps(&s).to_owned();
-        }
-        parts.push(s);
-    }
-    Ok(parts.join(separator))
-}
-
-fn is_drive_prefix(s: &str) -> bool {
-    let mut chars = s.chars();
-    matches!((chars.next(), chars.next()), (Some(a), Some(':')) if a.is_ascii_alphabetic())
 }
 
 /// `node:path` `basename` for a path with `/` or `\` separators.

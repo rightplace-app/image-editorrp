@@ -1,115 +1,64 @@
-//! The image-processing methods: thin wrappers around `cmd_image_process`
-//! (and `cmd_image_backup_manage`) that resolve the image file from the
-//! Resource, run the command and tell other windows the content changed.
-//! A port of `../src/methods/image-ops.ts`.
+//! The image-processing methods (agent tools): each reads the Resource's
+//! image from its folder, keeps the first copy under `.originals/`, runs the
+//! image engine in this module and writes the result back
+//! (docs/proposals/2026-12-17-image-editor-wasm-processing.md, 8.2).
+//! Parameters and results are those of the TypeScript `image-ops.ts`;
+//! `outputPath` is now the image's path inside the folder.
 
+use crate::engine;
+use crate::root::{self, Root, ORIGINALS};
 use crate::schema::{self, field, number, opt_bool, opt_number, opt_ranged, opt_string, ranged, string, Field, Kind, Req};
-use crate::support::{invoke, null_read_message, path_basename, path_join, prop, truthy, validation, R};
+use crate::support::R;
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Map, Value};
-
-struct ResourceInfo {
-    file_path: String,
-    resource_id: String,
-    project_folder_path: Value,
-    resource_folder_path: Value,
-}
 
 const RESOURCE_ID: Field = string("resourceId");
 const FILE_PATH: Field = opt_string("filePath");
 
-/// `config.<key>`: reading a property of a JSON `null` config is a TypeError.
-fn config_prop<'a>(config: &'a Value, key: &str) -> Result<&'a Value, MethodError> {
-    if config.is_null() {
-        return Err(MethodError::new(null_read_message(key)));
-    }
-    Ok(prop(config, key))
-}
+/// The message for a Resource made before images moved into its folder.
+pub const OUTSIDE: &str = "This image is outside the Image Editor folder. Open the Resource in the editor and bring the image in first.";
 
-fn resolve_resource_info(ctx: &Ctx, resource_id: &str, explicit_path: Option<&str>) -> Result<ResourceInfo, MethodError> {
-    let res = invoke(ctx, "cmd_get_resource", json!({ "id": resource_id }))?;
-
-    // `typeof res?.configJson === "string"` parses it; another truthy value is the config itself.
-    let raw = prop(&res, "configJson");
-    let config: Value = match raw {
-        Value::String(text) => serde_json::from_str(text).unwrap_or_else(|_| json!({})),
-        other if truthy(other) => other.clone(),
-        _ => json!({}),
-    };
-
-    let mut file_path = explicit_path.unwrap_or("").to_owned();
-    if file_path.is_empty() {
-        let fp = config_prop(&config, "filePath")?;
-        if !truthy(fp) {
-            return Err(MethodError::new(format!("Resource {resource_id} has no filePath in configJson. Pass filePath explicitly.")));
+/// The image a method works on: `filePath` (inside the folder) when given,
+/// else the Resource's `configJson.filePath`.
+pub fn image_path(ctx: &Ctx, resource_id: &str, explicit: Option<&str>) -> Result<String, MethodError> {
+    if let Some(path) = explicit.filter(|p| !p.is_empty()) {
+        if root::is_outside(path) {
+            return Err(MethodError::invalid(OUTSIDE));
         }
-        let base = match config_prop(&config, "basePath")? {
-            Value::Null => Value::String(String::new()),
-            other => other.clone(),
-        };
-        // `fp.startsWith(...)` exists only on strings.
-        let Some(fp_text) = fp.as_str() else {
-            return Err(MethodError::new("fp.startsWith is not a function"));
-        };
-        let bytes = fp_text.as_bytes();
-        let absolute = fp_text.starts_with('/')
-            || fp_text.starts_with('\\')
-            || (bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && (bytes[2] == b'\\' || bytes[2] == b'/'));
-        file_path = if absolute {
-            fp_text.to_owned()
-        } else if truthy(&base) {
-            path_join(&[base, fp.clone()])?
-        } else {
-            fp_text.to_owned()
-        };
+        return root::checked(path);
     }
-
-    // The project folder is best effort.
-    let mut project_folder_path = Value::Null;
-    let project_id = prop(&res, "projectId");
-    if truthy(project_id) {
-        if let Ok(project) = invoke(ctx, "cmd_get_project", json!({ "id": project_id })) {
-            let folder = prop(&project, "folderPath");
-            if truthy(folder) {
-                project_folder_path = folder.clone();
+    let config = ctx.op("resource.getConfig", json!({ "resourceId": resource_id }))?;
+    match config.get("filePath") {
+        Some(Value::String(path)) if !path.is_empty() => {
+            if root::is_outside(path) {
+                Err(MethodError::new(OUTSIDE))
+            } else {
+                root::checked(path)
             }
         }
+        _ => Err(MethodError::new(format!(
+            "Resource {resource_id} has no image yet. Open an image in the editor, or pass filePath (a path inside the Image Editor folder)."
+        ))),
     }
-
-    let folder = config_prop(&config, "folderPath")?;
-    let resource_folder_path = if truthy(folder) { folder.clone() } else { Value::Null };
-
-    Ok(ResourceInfo { file_path, resource_id: resource_id.to_owned(), project_folder_path, resource_folder_path })
 }
 
-fn build_backup_dir(info: &ResourceInfo) -> Result<String, MethodError> {
-    if truthy(&info.project_folder_path) && truthy(&info.resource_folder_path) {
-        return path_join(&[info.project_folder_path.clone(), info.resource_folder_path.clone(), json!(".originals")]);
-    }
-    if truthy(&info.project_folder_path) {
-        return path_join(&[info.project_folder_path.clone(), json!("rightplace"), json!(".originals"), json!(info.resource_id)]);
-    }
-    Err(MethodError::new("Cannot determine backup directory: no project folder available"))
+pub fn backup_path(path: &str) -> String {
+    format!("{ORIGINALS}/{}", root::base_name(path))
 }
 
-/// `imageProcessResultSchema`: `{ ok, width, height, format, outputPath }`.
-fn check_process_result(result: &Value) -> R {
-    let bad = || validation("returns");
-    let object = result.as_object().ok_or_else(bad)?;
-    let mut out = Map::new();
-    for (key, ok) in [
-        ("ok", object.get("ok").is_some_and(Value::is_boolean)),
-        ("width", object.get("width").is_some_and(Value::is_number)),
-        ("height", object.get("height").is_some_and(Value::is_number)),
-        ("format", object.get("format").is_some_and(Value::is_string)),
-        ("outputPath", object.get("outputPath").is_some_and(Value::is_string)),
-    ] {
-        if !ok {
-            return Err(bad());
-        }
-        out.insert(key.into(), object[key].clone());
+/// `cmd_image_process`: back up the first copy, decode, apply, encode, write.
+fn run_operation(ctx: &Ctx, path: &str, operation: Value) -> R {
+    let root = Root::open(ctx)?;
+    let input = root.read(path)?;
+    let backup = backup_path(path);
+    if !root.exists(&backup)? {
+        root.create(&backup, &input)?;
     }
-    Ok(Value::Object(out))
+    let operation = engine::parse::operation(&operation).map_err(MethodError::new)?;
+    let out = engine::process(&input, path, path, &operation).map_err(MethodError::new)?;
+    drop(input);
+    root.write(path, &out.bytes)?;
+    Ok(json!({ "ok": true, "width": out.width, "height": out.height, "format": out.format, "outputPath": path }))
 }
 
 fn process(ctx: &Ctx, params: Value, kind: &str, fields: &[Field]) -> R {
@@ -128,15 +77,10 @@ fn process(ctx: &Ctx, params: Value, kind: &str, fields: &[Field]) -> R {
         }
     }
 
-    let info = resolve_resource_info(ctx, &resource_id, explicit)?;
-    let backup_dir = build_backup_dir(&info)?;
-    let result = invoke(
-        ctx,
-        "cmd_image_process",
-        json!({ "inputPath": info.file_path, "outputPath": info.file_path, "operation": operation, "backupDir": backup_dir }),
-    )?;
-    invoke(ctx, "cmd_notify_resource_content_changed", json!({ "resourceId": resource_id }))?;
-    check_process_result(&result)
+    let path = image_path(ctx, &resource_id, explicit)?;
+    let result = run_operation(ctx, &path, Value::Object(operation))?;
+    ctx.op("resource.notifyContentChanged", json!({}))?;
+    Ok(result)
 }
 
 macro_rules! image_methods {
@@ -190,23 +134,16 @@ image_methods! {
     op_vignette, "vignette", [ranged("amount", Some(0.0), Some(100.0), false)];
 }
 
-fn restore_args(ctx: &Ctx, params: &Value) -> Result<(String, String, String), MethodError> {
-    let parsed = schema::parse(params, &[RESOURCE_ID, FILE_PATH])?;
-    let resource_id = parsed["resourceId"].as_str().unwrap_or_default().to_owned();
-    let info = resolve_resource_info(ctx, &resource_id, parsed.get("filePath").and_then(Value::as_str))?;
-    let backup_dir = build_backup_dir(&info)?;
-    let filename = path_basename(&info.file_path, &info.file_path);
-    Ok((resource_id, format!("{backup_dir}/{filename}"), info.file_path))
-}
-
 pub fn restore_original(ctx: &Ctx, params: Value) -> R {
-    let (resource_id, backup_path, target_path) = restore_args(ctx, &params)?;
-    let result = invoke(ctx, "cmd_image_backup_manage", json!({ "action": "restore", "backupPath": backup_path, "targetPath": target_path }))?;
-    invoke(ctx, "cmd_notify_resource_content_changed", json!({ "resourceId": resource_id }))?;
-    // z.object({ ok: z.boolean(), restoredTo: z.string() })
-    let object = result.as_object().ok_or_else(|| validation("returns"))?;
-    match (object.get("ok"), object.get("restoredTo")) {
-        (Some(ok @ Value::Bool(_)), Some(restored @ Value::String(_))) => Ok(json!({ "ok": ok, "restoredTo": restored })),
-        _ => Err(validation("returns")),
+    let parsed = schema::parse(&params, &[RESOURCE_ID, FILE_PATH])?;
+    let path = image_path(ctx, parsed["resourceId"].as_str().unwrap_or_default(), parsed.get("filePath").and_then(Value::as_str))?;
+    let backup = backup_path(&path);
+    let root = Root::open(ctx)?;
+    if !root.exists(&backup)? {
+        return Err(MethodError::new(format!("No backup found at '{backup}'")));
     }
+    let bytes = root.read(&backup)?;
+    root.write(&path, &bytes)?;
+    ctx.op("resource.notifyContentChanged", json!({}))?;
+    Ok(json!({ "ok": true, "restoredTo": path }))
 }

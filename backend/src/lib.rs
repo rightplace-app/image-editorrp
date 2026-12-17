@@ -1,12 +1,10 @@
 //! `@rightplace/image-editor` methods in Rust (profile `portable-wasm-v1`).
 //!
-//! A port of the Node sidecar methods in `../src/methods/`. 43 methods ran in
-//! the shared sidecar realm: every Tauri command they reached with
-//! `ctx.invoke(cmd, args)` goes through the `core.invoke` command bridge
-//! (desktop-design.md section 23.1) with the same args object; the commands
-//! are declared in `applet.json` `portable.commands`. The three isolated
-//! methods (`stageRenderedImageChunk`, `replaceMedia`, `syncContent`) use the
-//! host operations their `ctx.sdk.*` calls went through.
+//! A port of the Node sidecar methods in `../src/methods/`. Since 0.3 they use
+//! general host operations only (no `core.invoke`): images live in the
+//! Resource's own folder (`root.rs`) and the image engine runs in this module
+//! (`engine/`), see docs/proposals/2026-12-17-image-editor-wasm-processing.md.
+//! `stageRenderedImageChunk`, `replaceMedia` and `syncContent` are unchanged.
 //!
 //! The Zod params schemas of the TypeScript dropped unknown keys before the
 //! body ran and checked ranges, so the args here contain only the declared
@@ -18,6 +16,7 @@
 
 mod engine;
 mod process;
+mod root;
 mod publish;
 mod schema;
 mod support;
@@ -27,7 +26,7 @@ use publish::{replace_media, stage_rendered_image_chunk, sync_content};
 use rp_applet_guest::{BytesParams, BytesValue, Ctx, MethodError};
 use schema::string;
 use serde_json::{json, Value};
-use support::{invoke, prop, to_js_string, truthy, validation, R};
+use support::{prop, to_js_string, truthy, validation, R};
 
 const APPLET_ID: &str = "@rightplace/image-editor";
 
@@ -37,6 +36,9 @@ rp_applet_guest::methods! {
     openImage => open_image,
     saveImage => save_image(bytes: "data"),
     saveImageWithDialog => save_image_with_dialog(bytes: "data"),
+    importImage => import_image(bytes: "data"),
+    importDrop => import_drop,
+    pickImage => pick_image,
     announceContentChanged => announce_content_changed,
     replaceMedia => replace_media,
     stageRenderedImageChunk => stage_rendered_image_chunk,
@@ -86,62 +88,137 @@ fn health(ctx: &Ctx, params: Value) -> R {
     support::health(ctx, APPLET_ID)
 }
 
+/// The image's bytes as base64. `path` is the image's path inside the
+/// Resource's folder (`basePath` is accepted and ignored).
 fn open_image(ctx: &Ctx, params: Value) -> R {
-    let args = schema::parse(&params, &[string("path"), string("basePath")])?;
-    let result = invoke(ctx, "cmd_fs_read_file_base64", Value::Object(args))?;
-    // z.string()
-    if result.is_string() {
-        Ok(result)
-    } else {
-        Err(validation("returns"))
-    }
+    let args = schema::parse(&params, &[string("path"), schema::opt_string("basePath")])?;
+    let path = folder_path(args["path"].as_str().unwrap_or_default())?;
+    let bytes = root::Root::open(ctx)?.read(&path)?;
+    Ok(Value::String(support::base64_encode(&bytes)))
 }
 
-/// `saveImage`: the bytes used to travel as a JSON number array inside
-/// `core.invoke("cmd_fs_write_binary")`, which the 12 MiB request limit
-/// refuses above about 3.4 MB. They are staged as an artifact instead
-/// (begin, append in chunks, commit) and Core writes the committed artifact
-/// with `cmd_fs_write_binary` itself (`files.writeArtifactToPath`), so the
-/// command's write check and directory creation still apply.
-///
-/// `data` never becomes a `Value` array (48 bytes per element on wasm32,
-/// over the 128 MiB module budget for a few MB): the export reads it as one
-/// byte per element (`rp_applet_guest::run_bytes`, desktop-design.md
-/// §23.3.9).
+/// A path the page sends: inside the folder, or the older absolute form,
+/// which only the "bring the image in" flow can open.
+fn folder_path(path: &str) -> Result<String, MethodError> {
+    if root::is_outside(path) {
+        return Err(MethodError::new(process::OUTSIDE));
+    }
+    root::checked(path)
+}
+
+/// `saveImage`: write the edited image over its file in the Resource's
+/// folder. `data` never becomes a `Value` array (48 bytes per element on
+/// wasm32, over the 128 MiB module budget for a few MB): the export reads it
+/// as one byte per element (`rp_applet_guest::run_bytes`).
 fn save_image(ctx: &Ctx, params: BytesParams) -> R {
     let BytesParams { params, bytes: data } = params;
-    let args = schema::parse(&params, &[string("path"), string("basePath")])?;
+    let args = schema::parse(&params, &[string("path"), schema::opt_string("basePath")])?;
     drop(params);
-    // z.array(z.number()), element by element in array order; an integer
-    // from 0 to 255 passes without a call.
-    let Some(BytesValue::Array(items)) = data else { return Err(validation("params")) };
-    let bytes = items.try_into_bytes(|item| {
-        let number = item.as_f64().ok_or_else(|| validation("params"))?;
-        if number.fract() != 0.0 || !(0.0..=255.0).contains(&number) {
-            return Err(MethodError::new("data must contain only integers from 0 to 255"));
-        }
-        Ok(number as u8)
-    })?;
-    let path = args["path"].as_str().unwrap_or_default();
-    let name = support::node_basename(path);
-    let file_name = if name.is_empty() || name.chars().count() > 255 { "image".to_owned() } else { name };
-    let operation_id = format!("image-save:{}", rp_applet_guest::uuid_v4());
-    let artifact = publish::stage_bytes(ctx, &operation_id, &file_name, &bytes)?;
-    let artifact_id = artifact.get("artifactId").and_then(Value::as_str).ok_or_else(|| MethodError::new("Cannot read properties of undefined (reading 'artifactId')"))?;
-    ctx.op("files.writeArtifactToPath", json!({ "artifactId": artifact_id, "path": args["path"], "basePath": args["basePath"] }))?;
+    let bytes = bytes_from_value(data)?;
+    let path = folder_path(args["path"].as_str().unwrap_or_default())?;
+    root::Root::open(ctx)?.write(&path, &bytes)?;
     // z.null()
     Ok(Value::Null)
 }
 
-fn bytes_from_value(data: Option<BytesValue>) -> Result<Vec<u8>, MethodError> {
-    let Some(BytesValue::Array(items)) = data else { return Err(validation("params")) };
-    items.try_into_bytes(|item| {
-        let number = item.as_f64().ok_or_else(|| validation("params"))?;
-        if number.fract() != 0.0 || !(0.0..=255.0).contains(&number) {
-            return Err(MethodError::new("data must contain only integers from 0 to 255"));
+/// Copy an image into the Resource's folder and make it the Resource's
+/// image. The name is kept, numbered when taken (`photo (2).jpg`).
+fn import_bytes(ctx: &Ctx, name: &str, bytes: &[u8]) -> R {
+    let root = root::Root::open(ctx)?;
+    let clean: String = root::base_name(name).chars().filter(|c| !c.is_control() && *c != ':').collect();
+    let clean = clean.trim();
+    let clean = if clean.is_empty() || clean.starts_with('.') { "image.png".to_owned() } else { clean.to_owned() };
+    let (stem, ext) = match clean.rfind('.') {
+        Some(dot) if dot > 0 => (clean[..dot].to_owned(), clean[dot..].to_owned()),
+        _ => (clean.clone(), String::new()),
+    };
+    let mut path = clean.clone();
+    let mut n = 2;
+    while root.exists(&path)? {
+        path = format!("{stem} ({n}){ext}");
+        n += 1;
+    }
+    root.create(&path, bytes)?;
+    set_image_config(ctx, &path, name)?;
+    Ok(json!({ "path": path, "name": path }))
+}
+
+/// `configJson.filePath` (inside the folder) and `sourceName` (what the user
+/// opened), leaving every other key, `folderPath` included, as it is.
+fn set_image_config(ctx: &Ctx, path: &str, source_name: &str) -> Result<(), MethodError> {
+    let resource_id = ctx.resource_id.clone().ok_or_else(|| MethodError::new("This view has no Resource to keep the image in"))?;
+    for _ in 0..3 {
+        let current = ctx.op("resource.getConfigWithRevision", json!({ "resourceId": resource_id }))?;
+        let set = ctx.op(
+            "resource.compareAndSetConfig",
+            json!({ "resourceId": resource_id, "expected": current["revision"], "partial": { "filePath": path, "sourceName": source_name } }),
+        );
+        if set.is_ok() {
+            return Ok(());
         }
-        Ok(number as u8)
-    })
+    }
+    Err(MethodError::new("The image was copied, but the Resource could not be updated. Try again."))
+}
+
+fn import_image(ctx: &Ctx, params: BytesParams) -> R {
+    let BytesParams { params, bytes: data } = params;
+    let args = schema::parse(&params, &[string("name")])?;
+    drop(params);
+    let bytes = bytes_from_value(data)?;
+    import_bytes(ctx, args["name"].as_str().unwrap_or_default(), &bytes)
+}
+
+fn is_image_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".ico", ".rpimg"].iter().any(|ext| lower.ends_with(ext))
+}
+
+/// A desktop drop on the page: claim it, copy its first image into the
+/// folder. `null` when the drop held no image.
+fn import_drop(ctx: &Ctx, params: Value) -> R {
+    let args = schema::parse(&params, &[string("receiptId")])?;
+    let claimed = ctx.op("localFs.claimDrop", json!({ "receiptId": args["receiptId"] }))?;
+    let files = claimed.get("files").and_then(Value::as_array).cloned().unwrap_or_default();
+    let Some(file) = files.iter().find(|f| f["name"].as_str().or(f["path"].as_str()).is_some_and(is_image_name)) else {
+        return Ok(Value::Null);
+    };
+    let name = file["name"].as_str().map(str::to_owned).unwrap_or_else(|| root::base_name(file["path"].as_str().unwrap_or("image")).to_owned());
+    let bytes = root::read_lease(ctx, &file["leaseId"])?;
+    import_bytes(ctx, &name, &bytes)
+}
+
+/// The system file picker (images only); the picked file is copied into the
+/// folder. `null` when cancelled. Also how an older Resource whose image is
+/// outside the folder brings it in.
+fn pick_image(ctx: &Ctx, params: Value) -> R {
+    schema::parse(&params, &[])?;
+    let picked = ctx.op(
+        "localFs.pickFile",
+        json!({ "filters": [{ "name": "Images", "extensions": ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "ico", "rpimg"] }] }),
+    )?;
+    if picked.is_null() {
+        return Ok(Value::Null);
+    }
+    let name = picked["name"].as_str().map(str::to_owned).unwrap_or_else(|| root::base_name(picked["path"].as_str().unwrap_or("image")).to_owned());
+    let bytes = root::read_lease(ctx, &picked["leaseId"])?;
+    import_bytes(ctx, &name, &bytes)
+}
+
+/// `data`: a JSON array of byte values (as before) or, since 0.3, standard
+/// base64 text, which is a quarter of the size on the wire.
+fn bytes_from_value(data: Option<BytesValue>) -> Result<Vec<u8>, MethodError> {
+    match data {
+        Some(BytesValue::Array(items)) => items.try_into_bytes(|item| {
+            let number = item.as_f64().ok_or_else(|| validation("params"))?;
+            if number.fract() != 0.0 || !(0.0..=255.0).contains(&number) {
+                return Err(MethodError::new("data must contain only integers from 0 to 255"));
+            }
+            Ok(number as u8)
+        }),
+        Some(BytesValue::Other(Value::String(text))) => base64::Engine::decode(&base64::engine::general_purpose::STANDARD, text)
+            .map_err(|_| MethodError::new("data is not valid base64")),
+        _ => Err(validation("params")),
+    }
 }
 
 fn parent_dir(path: &str) -> String {
@@ -195,13 +272,9 @@ fn save_image_with_dialog(ctx: &Ctx, params: BytesParams) -> R {
 }
 
 fn announce_content_changed(ctx: &Ctx, params: Value) -> R {
-    let args = schema::parse(&params, &[string("resourceId")])?;
-    let result = invoke(ctx, "cmd_notify_resource_content_changed", Value::Object(args))?;
-    if result.is_null() {
-        Ok(result)
-    } else {
-        Err(validation("returns"))
-    }
+    schema::parse(&params, &[string("resourceId")])?;
+    ctx.op("resource.notifyContentChanged", json!({}))?;
+    Ok(Value::Null)
 }
 
 fn get_resource_context(ctx: &Ctx, params: Value) -> R {
@@ -209,40 +282,22 @@ fn get_resource_context(ctx: &Ctx, params: Value) -> R {
     let resource_id = args["resourceId"].as_str().unwrap_or_default().to_owned();
     let mut lines: Vec<String> = vec!["# Image Editor".into(), String::new(), format!("- **Resource:** `{resource_id}`")];
 
-    let mut resource_name: Option<Value> = None;
-    let mut cfg = Value::Null;
     // A failed lookup degrades gracefully.
-    if let Ok(row) = invoke(ctx, "cmd_get_resource", json!({ "id": resource_id })) {
+    if let Ok(row) = ctx.op("resources.get", json!({ "id": resource_id })) {
         if truthy(prop(&row, "name")) {
-            resource_name = Some(prop(&row, "name").clone());
-        }
-        let config = prop(&row, "configJson");
-        if truthy(config) {
-            cfg = serde_json::from_str(&to_js_string(config)).unwrap_or(Value::Null);
+            lines.push(format!("- **Name:** {}", to_js_string(prop(&row, "name"))));
         }
     }
-
-    if let Some(name) = &resource_name {
-        lines.push(format!("- **Name:** {}", to_js_string(name)));
-    }
+    let cfg = ctx.op("resource.getConfig", json!({ "resourceId": resource_id })).unwrap_or(Value::Null);
     let file_path = prop(&cfg, "filePath");
     if truthy(file_path) {
         lines.push(format!("- **File:** `{}`", to_js_string(file_path)));
-        if truthy(prop(&cfg, "format")) {
-            lines.push(format!("- **Format:** {}", to_js_string(prop(&cfg, "format"))));
-        }
-        if truthy(prop(&cfg, "width")) && truthy(prop(&cfg, "height")) {
-            lines.push(format!("- **Dimensions:** {} x {}", to_js_string(prop(&cfg, "width")), to_js_string(prop(&cfg, "height"))));
-        }
-        // Stat the file for its size; any failure is ignored (a non-string path
-        // fails on `lastIndexOf` in the TypeScript).
         if let Some(path) = file_path.as_str() {
-            let last_sep = path.rfind(['/', '\\']);
-            if let Some(index) = last_sep.filter(|i| *i > 0) {
-                if let Ok(stat) = invoke(ctx, "cmd_fs_stat", json!({ "path": path, "basePath": &path[..index] })) {
-                    if prop(&stat, "size").is_number() {
-                        lines.push(format!("- **Size:** {} bytes", to_js_string(prop(&stat, "size"))));
-                    }
+            if root::is_outside(path) {
+                lines.push("- **Note:** the image is outside the Image Editor folder; open the Resource and bring it in before editing.".into());
+            } else if let Ok(stat) = root::Root::open(ctx).and_then(|r| r.stat(path)) {
+                if prop(&stat, "size").is_number() {
+                    lines.push(format!("- **Size:** {} bytes", to_js_string(prop(&stat, "size"))));
                 }
             }
         }

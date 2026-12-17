@@ -5,6 +5,9 @@ import { appletOpenedAs, useAppletUiState, useRefreshOnToolCompleted } from "@ri
 import { pathBasename, pathDirname } from "../lib/path-utils.js";
 import {
   describeImageLoadFailure,
+  describeOutsideFolder,
+  errorText,
+  isOutsideFolder,
   loadImageViaBase64,
   type ImageLoadErrorDetails,
 } from "../lib/imageLoad.js";
@@ -388,6 +391,9 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
   const tabPath = `/tab/imageeditor/${sessionId}`;
   const openedAs = ctx.openedAs ?? appletOpenedAs(ctx.resourceId);
   const toolMode = openedAs === "tool";
+  // A Resource keeps its image in its own folder (0.3): the page opens,
+  // saves and imports through it, and agent tools edit the same file.
+  const folderMode = openedAs === "resource";
   const updateTabMeta = useCallback(
     (_path: string, meta: { title?: string; dirty?: boolean; loading?: boolean }) => {
       const patch: Record<string, unknown> = {};
@@ -881,14 +887,10 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
       selectDragRef.current = null;
       lassoPointsRef.current = [];
       polySelectPointsRef.current = [];
-      // Persist filePath to configJson so agent tools can resolve it
-      if (ctx.resourceId && !ctx.resourceId.startsWith("tool:")) {
-        ctx.sdk.resources
-          .update(ctx.resourceId, { configJson: JSON.stringify({ filePath: path }) })
-          .catch(() => {/* best-effort */});
-      }
+      // The backend's import keeps `configJson.filePath` (0.3); the page
+      // no longer writes the Resource's config.
     },
-    [sessionId, setSelectionState, ctx.resourceId, ctx.sdk.resources],
+    [sessionId, setSelectionState],
   );
 
   useEffect(() => {
@@ -906,11 +908,16 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
     // outside the asset-protocol scope, so asset:// is blocked by CORS in the
     // packaged app's rpapp:// origin), and as a fallback when asset:// fails.
     const loadViaBase64 = async () => {
+      if (folderMode && isOutsideFolder(filePath)) {
+        // An older Resource whose image is still outside its folder.
+        setLoadError(describeOutsideFolder(filePath));
+        return;
+      }
       const known = knownBase64Ref.current;
       let sourceOrigin: "known" | "restored" | "backend" = "backend";
       if (known && known.path === filePath) {
         sourceOrigin = "known";
-      } else {
+      } else if (!folderMode) {
         const restored = await loadImageSource(ctx, sessionId);
         if (cancelled) return;
         if (restored) {
@@ -970,7 +977,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
           await editor.load(dataUrl);
         },
       });
-      if (!cancelled && loadedBase64 && sourceOrigin !== "restored") {
+      if (!cancelled && loadedBase64 && sourceOrigin !== "restored" && !folderMode) {
         void queueSourcePersist({
           name: pathBasename(filePath, "image"),
           kind: "image",
@@ -1080,8 +1087,39 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
 
   // ── Dialogs ───────────────────────────────────────────────────
 
+  /** Open an image kept in the Resource's folder (`path` is inside it). */
+  const openFolderImage = useCallback(async (path: string) => {
+    setLoadError(null);
+    if (path.toLowerCase().endsWith(".rpimg")) {
+      const data = await adapter.openImage({ path });
+      const bin = atob(data);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      await editor.loadProjectFromBytes(bytes);
+      knownBase64Ref.current = { path, data };
+      suppressLoadPathRef.current = path;
+      setFilePath(path);
+      setSelectionState(null);
+      setActiveTool(null);
+      return;
+    }
+    openImage(path);
+  }, [adapter, editor, openImage, setFilePath, setSelectionState, setActiveTool]);
+
   const handleOpenDialog = useCallback(() => {
     setSaveNotice(null);
+    if (folderMode) {
+      void (async () => {
+        try {
+          const imported = await adapter.pickImage({});
+          if (imported) await openFolderImage(imported.path);
+        } catch (err) {
+          console.error("[image-editor] Could not bring the image in:", err);
+          setSaveNotice(`Could not bring the image in: ${errorText(err)}`);
+        }
+      })();
+      return;
+    }
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ".rpimg,image/png,image/jpeg,image/gif,image/webp,image/bmp,image/avif,image/svg+xml";
@@ -1118,7 +1156,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
     });
     document.body.appendChild(input);
     input.click();
-  }, [openImage, editor, setFilePath, setSelectionState, setActiveTool, queueSourcePersist]);
+  }, [openImage, editor, setFilePath, setSelectionState, setActiveTool, queueSourcePersist, folderMode, adapter, openFolderImage]);
 
   const [closeConfirmTarget, setCloseConfirmTarget] =
     useState<CloseConfirmTarget | null>(null);
@@ -1288,6 +1326,13 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
       }
 
       const extension = ext || "png";
+      // Save (not Save As) of a Resource's image writes its file in the folder.
+      if (folderMode && !wpOrigin && suggestedName === undefined && targetPath === filePath && !isOutsideFolder(targetPath)) {
+        await adapter.saveImage({ path: targetPath, data: encodeBase64(bytes) });
+        knownBase64Ref.current = null;
+        editor.markSaved(renderedRevision);
+        return true;
+      }
       if (toolMode) {
         setSaveNotice("Saving files from the New Tab tool tab is not available in this local build. Add Image Editor to a project as an Applet to save to disk.");
         return false;
@@ -1299,7 +1344,9 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
       });
       if (!saved || typeof saved.path !== "string") return false;
       const savePath = saved.path;
-      if (savePath !== filePath) {
+      if (folderMode && !wpOrigin) {
+        // Save As exports a copy; the editor keeps working on the folder's image.
+      } else if (savePath !== filePath) {
         knownBase64Ref.current = null;
         suppressLoadPathRef.current = savePath;
         setFilePath(savePath);
@@ -1341,7 +1388,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
       editor.markSaved(renderedRevision);
       return true;
     },
-    [editor, wpOrigin, adapter, pendingWpPublish, setPendingWpPublish, docState, ctx, filePath, setFilePath, toolMode, setSaveNotice],
+    [editor, wpOrigin, adapter, pendingWpPublish, setPendingWpPublish, docState, ctx, filePath, setFilePath, toolMode, folderMode, setSaveNotice],
   );
 
   const writeToFile = useCallback((
@@ -1427,6 +1474,11 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
     const off = sdk.drops?.on((drop) => {
       void (async () => {
         try {
+          if (folderMode) {
+            const imported = await adapter.importDrop({ receiptId: drop.receiptId });
+            if (imported) await openFolderImage(imported.path);
+            return;
+          }
           const claimed = await sdk.localFiles?.claimDrop(drop.receiptId);
           const paths = [...(claimed?.files ?? []), ...(claimed?.directories ?? [])];
           const p = paths.find((f) => isImageFile(f));
@@ -1437,7 +1489,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
       })();
     });
     return () => off?.();
-  }, [openImage, isTabActive, ctx]);
+  }, [openImage, isTabActive, ctx, folderMode, adapter, openFolderImage]);
 
   // ── Wheel handler (zoom + pan) ────────────────────────────────
 
@@ -2971,7 +3023,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
             </Button>
             {!embedded && (
               <Button variant="outline" size="sm" onClick={handleOpenDialog}>
-                Try Another File
+                {loadError.stage === "outside" ? "Choose the Image" : "Try Another File"}
               </Button>
             )}
           </div>

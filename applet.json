@@ -2,14 +2,14 @@
   "schemaVersion": 2,
   "runtime": "portable",
   "id": "@rightplace/image-editor",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "name": "Image Editor",
   "author": "RightPlace Team",
   "icon": "Image",
   "color": "#a855f7",
   "category": "Visual & Design",
   "description": "Photoshop-style image editor with layers, crop/resize/rotate, brightness/contrast/saturation, draw/annotate tools, and PNG/JPG/WEBP export. Ports the in-binary UI to a bundle.",
-  "agent_instruction": "Open, edit, and export raster images bound to an image_editor resource. Load image bytes via `openImage` (returns base64) and persist edited bytes via `saveImage`. For programmatic edits, use the image processing tools: **Transforms** \u2014 `rotate`, `flipHorizontal`, `flipVertical`, `crop`, `resize`, `skew`; **Adjustments** \u2014 `adjustBrightness`, `adjustContrast`, `adjustSaturation`, `adjustExposure`, `adjustHue`, `adjustTemperature`, `adjustHighlights`, `adjustShadows`, `adjustTint`, `adjustLevels`, `adjustVibrance`; **Effects** \u2014 `sharpen`, `blur`, `noiseReduction`, `grayscale`, `sepia`, `invert`, `grain`, `vignette`, `fade`, `pixelateRegion`, `blurRegion`; **Drawing** \u2014 `drawRect`, `drawEllipse`, `drawLine`, `drawPolygon`, `drawStar`, `drawPath`, `drawArrow`, `drawText`. Drawing tools rasterize shapes directly onto the image file. Colours are `#RRGGBB` or `#RRGGBBAA` hex. To draw complex shapes like flowers, combine multiple `drawEllipse` or use `drawPath` with bezier curves. Each processing tool takes a `resourceId` and operation-specific params, applies the edit in-place on the image file, and notifies other panels. Publish edited media to WordPress via `replaceMedia` and `syncContent`.",
+  "agent_instruction": "Open, edit, and export raster images bound to an image_editor resource. Load image bytes via `openImage` (returns base64) and persist edited bytes via `saveImage`. For programmatic edits, use the image processing tools: **Transforms** \u2014 `rotate`, `flipHorizontal`, `flipVertical`, `crop`, `resize`, `skew`; **Adjustments** \u2014 `adjustBrightness`, `adjustContrast`, `adjustSaturation`, `adjustExposure`, `adjustHue`, `adjustTemperature`, `adjustHighlights`, `adjustShadows`, `adjustTint`, `adjustLevels`, `adjustVibrance`; **Effects** \u2014 `sharpen`, `blur`, `noiseReduction`, `grayscale`, `sepia`, `invert`, `grain`, `vignette`, `fade`, `pixelateRegion`, `blurRegion`; **Drawing** \u2014 `drawRect`, `drawEllipse`, `drawLine`, `drawPolygon`, `drawStar`, `drawPath`, `drawArrow`, `drawText`. Drawing tools rasterize shapes directly onto the image file. Colours are `#RRGGBB` or `#RRGGBBAA` hex. To draw complex shapes like flowers, combine multiple `drawEllipse` or use `drawPath` with bezier curves. Each processing tool takes a `resourceId` and operation-specific params, applies the edit in place on the Resource\u2019s image (kept in the Image Editor folder; the first copy stays under `.originals/` for `restoreOriginal`), and notifies other panels. Publish edited media to WordPress via `replaceMedia` and `syncContent`.",
   "published": true,
   "resourceTypes": [
     "image_editor"
@@ -19,8 +19,6 @@
     "image_editor:write",
     "image_editor:delete",
     "image_editor:publish",
-    "fs:project",
-    "fs:project:write",
     "events:emit",
     "wordpress:write",
     "wordpress:sync",
@@ -29,17 +27,22 @@
     "methods:invoke",
     "fs:local:read",
     "fs:local:write",
-    "appcache:write",
-    "appcache:read",
-    "system:sidecar",
-    "filesystem:read",
-    "filesystem:write"
+    "resource:config:write",
+    "applet:state",
+    "places:write"
   ],
   "nativeCapabilities": {
-    "isolatedMethods": [
-      "@rightplace/image-editor.stageRenderedImageChunk",
-      "@rightplace/image-editor.replaceMedia",
-      "@rightplace/image-editor.syncContent"
+    "resourceFileRoots": [
+      {
+        "id": "image-files",
+        "resourceType": "image_editor",
+        "projectRelativePointer": "/folderPath",
+        "projectRelativeFallback": "rightplace/image-editor/{resourceId}",
+        "rights": [
+          "read",
+          "write"
+        ]
+      }
     ]
   },
   "categories": [
@@ -178,21 +181,21 @@
       "category": "files",
       "permission": "image_editor:read",
       "defaultEnabled": true,
-      "description": "Read an image file as base64 bytes for loading into the canvas. Wraps fs.readFileBase64.",
+      "description": "Read the Resource\u2019s image (a path inside the Image Editor folder) as base64 bytes for loading into the canvas.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
         "properties": {
           "path": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder."
           },
           "basePath": {
             "type": "string"
           }
         },
         "required": [
-          "path",
-          "basePath"
+          "path"
         ],
         "additionalProperties": false
       },
@@ -203,34 +206,43 @@
       "tags": [
         "kind:getter",
         "safety:read-only"
-      ]
+      ],
+      "maxResultBytes": 16777216
     },
     {
       "name": "@rightplace/image-editor.saveImage",
       "category": "files",
       "permission": "image_editor:write",
       "defaultEnabled": true,
-      "description": "Save the rendered canvas bytes (PNG/JPG/WEBP) or an .rpimg project to disk. Wraps fs.writeBinary.",
+      "description": "Write the rendered canvas bytes (PNG/JPG/WEBP) or an .rpimg project over the Resource\u2019s image in the Image Editor folder.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
         "properties": {
           "path": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder."
           },
           "basePath": {
             "type": "string"
           },
           "data": {
-            "type": "array",
-            "items": {
-              "type": "number"
-            }
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "string",
+                "description": "Standard base64"
+              }
+            ]
           }
         },
         "required": [
           "path",
-          "basePath",
           "data"
         ],
         "additionalProperties": false
@@ -241,7 +253,8 @@
       "tags": [
         "kind:setter",
         "safety:write"
-      ]
+      ],
+      "maxParamsBytes": 16777216
     },
     {
       "name": "@rightplace/image-editor.saveImageWithDialog",
@@ -254,7 +267,18 @@
         "type": "object",
         "properties": {
           "data": {
-            "type": "array"
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "string",
+                "description": "Standard base64"
+              }
+            ]
           },
           "defaultFileName": {
             "type": "string"
@@ -275,6 +299,151 @@
       "tags": [
         "kind:setter",
         "safety:write"
+      ],
+      "maxParamsBytes": 16777216
+    },
+    {
+      "name": "@rightplace/image-editor.importImage",
+      "category": "files",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Copy an image (its bytes) into the Image Editor folder and make it the Resource\u2019s image. A taken name is numbered.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "string",
+                "description": "Standard base64"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ],
+      "maxParamsBytes": 16777216
+    },
+    {
+      "name": "@rightplace/image-editor.importDrop",
+      "category": "files",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Copy the first image of a desktop drop on the editor into the Image Editor folder and make it the Resource\u2019s image. Null when the drop held no image.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "receiptId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "receiptId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.pickImage",
+      "category": "files",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Choose an image with the system file picker, copy it into the Image Editor folder and make it the Resource\u2019s image. Null when cancelled.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
       ]
     },
     {
@@ -282,7 +451,7 @@
       "category": "events",
       "permission": "image_editor:write",
       "defaultEnabled": true,
-      "description": "Tell other windows that this resource's content changed so they refetch. Wraps notify.resourceContentChanged.",
+      "description": "Tell other windows that this resource\u2019s content changed so they refetch.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -474,7 +643,7 @@
           },
           "filePath": {
             "type": "string",
-            "description": "Absolute path to the image file. If omitted, resolved from resource configJson."
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -531,7 +700,8 @@
             "type": "string"
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -587,7 +757,8 @@
             "type": "string"
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -659,7 +830,8 @@
             "minimum": 1
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -731,7 +903,8 @@
             "default": true
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -799,7 +972,8 @@
             "maximum": 0.5
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -862,7 +1036,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -924,7 +1099,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -986,7 +1162,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -1048,7 +1225,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -1110,7 +1288,8 @@
             "maximum": 180
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -1172,7 +1351,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -1234,7 +1414,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -1296,7 +1477,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -1358,7 +1540,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -1440,7 +1623,8 @@
             "default": "all"
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -1504,7 +1688,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -1588,7 +1773,8 @@
             "default": "all"
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -1650,7 +1836,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -1712,7 +1899,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -1774,7 +1962,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -1836,7 +2025,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -1898,7 +2088,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -1960,7 +2151,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -2022,7 +2214,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -2084,7 +2277,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -2146,7 +2340,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -2224,7 +2419,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -2306,7 +2502,8 @@
             "maximum": 100
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -2401,7 +2598,8 @@
             "description": "Stroke width in pixels"
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -2492,7 +2690,8 @@
             "description": "Stroke width in pixels"
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -2577,7 +2776,8 @@
             "description": "Enable anti-aliasing (default true)"
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -2673,7 +2873,8 @@
             "description": "Stroke width in pixels"
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -2774,7 +2975,8 @@
             "description": "Stroke width in pixels"
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -2901,7 +3103,8 @@
             "description": "Stroke width in pixels"
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -2988,7 +3191,8 @@
             "description": "Arrowhead size in pixels (default thickness*5)"
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -3085,7 +3289,8 @@
             "description": "Horizontal alignment relative to x position (default left)"
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -3146,7 +3351,8 @@
             "type": "string"
           },
           "filePath": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the image inside the Image Editor folder (as the Resource keeps it). If omitted, the Resource\u2019s own image."
           }
         },
         "required": [
@@ -3331,17 +3537,7 @@
   ],
   "portable": {
     "profile": "portable-wasm-v1",
-    "methodsEntry": "dist/methods.wasm",
-    "commands": [
-      "cmd_fs_read_file_base64",
-      "cmd_fs_stat",
-      "cmd_fs_write_binary",
-      "cmd_get_project",
-      "cmd_get_resource",
-      "cmd_image_backup_manage",
-      "cmd_image_process",
-      "cmd_notify_resource_content_changed"
-    ]
+    "methodsEntry": "dist/methods.wasm"
   },
   "package": {
     "sdkVersion": "^0.1.0",

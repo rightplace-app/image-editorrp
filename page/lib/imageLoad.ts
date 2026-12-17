@@ -1,6 +1,6 @@
 import { pathBasename, pathDirname } from "./path-utils.js";
 
-export type ImageLoadStage = "read" | "decode" | "unknown";
+export type ImageLoadStage = "read" | "decode" | "outside" | "unknown";
 
 export interface ImageLoadErrorDetails {
   title: string;
@@ -143,5 +143,21 @@ export function describeImageLoadFailure(
     hint: "Retry the load. If it continues, close the editor and open the image from WordPress Media again.",
     technicalDetails,
     stage,
+  };
+}
+
+/** True for an absolute path: an image an older version left outside the Resource's folder. */
+export function isOutsideFolder(path: string): boolean {
+  return /^([a-zA-Z]:)?[\\/]/.test(path);
+}
+
+/** A Resource made before 0.3 whose image is not in its folder yet. */
+export function describeOutsideFolder(filePath: string): ImageLoadErrorDetails {
+  return {
+    title: `Bring ${pathBasename(filePath, "the image")} in`,
+    message: "This image is outside the Image Editor folder. The editor now keeps each image in its Resource’s folder, so it can open and save it there.",
+    hint: "Choose the image to copy it into the folder. The original file stays where it is.",
+    technicalDetails: filePath,
+    stage: "outside",
   };
 }

@@ -6,18 +6,28 @@
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import { createHostMethodAdapter } from "@rightplace/applet-sdk/v2";
 
-import type { ImageEditorDataSource } from "./types.js";
+import type { ImageEditorDataSource, ImportedImage } from "./types.js";
 
 export function buildAdapter(ctx: AppletCtx): ImageEditorDataSource {
-  return createHostMethodAdapter<ImageEditorDataSource>(ctx, {
+  const verbs = createHostMethodAdapter<Omit<ImageEditorDataSource, "importDrop">>(ctx, {
     openImage: "@rightplace/image-editor.openImage",
     saveImage: "@rightplace/image-editor.saveImage",
     saveImageWithDialog: "@rightplace/image-editor.saveImageWithDialog",
+    importImage: "@rightplace/image-editor.importImage",
+    pickImage: "@rightplace/image-editor.pickImage",
     announceContentChanged: "@rightplace/image-editor.announceContentChanged",
     stageRenderedImageChunk: "@rightplace/image-editor.stageRenderedImageChunk",
     replaceMedia: "@rightplace/image-editor.replaceMedia",
     syncContent: "@rightplace/image-editor.syncContent",
   });
+  return {
+    ...verbs,
+    // The drop receipt travels as a file source so the backend may claim it.
+    importDrop: (args) =>
+      ctx.methods["@rightplace/image-editor.importDrop"](args, {
+        fileSources: [{ kind: "native-drop", receiptId: args.receiptId }],
+      }) as Promise<ImportedImage | null>,
+  };
 }
 
 // Legacy class-style export retained for any callers that still want
@@ -27,8 +37,11 @@ export class HostMethodAdapter implements ImageEditorDataSource {
   constructor(ctx: AppletCtx) {
     this.d = buildAdapter(ctx);
   }
-  openImage(a: { path: string; basePath: string }) { return this.d.openImage(a); }
-  saveImage(a: { path: string; basePath: string; data: number[] }) { return this.d.saveImage(a); }
+  openImage(a: { path: string; basePath?: string }) { return this.d.openImage(a); }
+  saveImage(a: { path: string; basePath?: string; data: number[] | string }) { return this.d.saveImage(a); }
+  importImage(a: { name: string; data: number[] | string }) { return this.d.importImage(a); }
+  importDrop(a: { receiptId: string }) { return this.d.importDrop(a); }
+  pickImage(a: Record<string, never>) { return this.d.pickImage(a); }
   saveImageWithDialog(a: Parameters<ImageEditorDataSource["saveImageWithDialog"]>[0]) { return this.d.saveImageWithDialog(a); }
   announceContentChanged(a: { resourceId: string }) { return this.d.announceContentChanged(a); }
   stageRenderedImageChunk(a: Parameters<ImageEditorDataSource["stageRenderedImageChunk"]>[0]) { return this.d.stageRenderedImageChunk(a); }
