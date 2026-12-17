@@ -1,6 +1,6 @@
 {
   "appletId": "@rightplace/image-editor",
-  "current": "0.3.1",
+  "current": "0.3.2",
   "packageId": "rightplace.image-editor",
   "schema": 1,
   "versions": {
@@ -29,6 +29,19 @@
       "sha256": "dd455f04b0a7c3c5aa9cfaf6ff8d4a6038ebd0a8ea00eaee483555eea3f4bacd",
       "signed": true,
       "size": 1180346
+    },
+    "0.3.2": {
+      "commit": "1b0c45e9fa9e88065ac4cc93d3bc9a2d330c7585",
+      "crateSet": "1.93.0-3",
+      "file": "0.3.2/rightplace.image-editor-0.3.2.rpbundle.zip",
+      "kit": {
+        "digest": "cc28698d66bd7f6297e5193a6feed9e3ec9d2799d411f5ab2de1a341ef8b3157",
+        "version": "0.1.0"
+      },
+      "minHostVersion": "1.0.0-rc.20",
+      "sha256": "57f89ea52e0d46dc9aa7af063b66ef8f5e30da0842e381082194e2c0d914542d",
+      "signed": true,
+      "size": 1181087
     }
   }
 }
