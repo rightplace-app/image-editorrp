@@ -16,6 +16,7 @@
 //! in `applet.json`, so it is not part of this module (the manifest check
 //! refuses an undeclared export).
 
+mod engine;
 mod process;
 mod publish;
 mod schema;

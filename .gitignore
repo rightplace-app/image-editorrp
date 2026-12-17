@@ -4,3 +4,4 @@
 dist/
 backend/target/
 node_modules/
+backend/Cargo.lock

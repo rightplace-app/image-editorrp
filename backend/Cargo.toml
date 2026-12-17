@@ -14,6 +14,12 @@ crate-type = ["cdylib", "rlib"]
 rp-applet-guest = { version = "0.1" }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
+# The image engine moved from Core (docs/proposals/2026-12-17-image-editor-wasm-processing.md).
+# The same `image` release Core links, with the codecs Core's default features
+# decode and encode, without `rayon` (no threads in a module) and without
+# `avif` (Core could only encode AVIF, and it never decodes one to encode).
+image = { version = "=0.25.9", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
+fontdue = "=0.9.3"
 
 [profile.release]
 opt-level = 3
