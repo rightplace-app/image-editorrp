@@ -70,6 +70,17 @@ impl<'a> Root<'a> {
         self.call("stat", path, json!({}))
     }
 
+    /// Core issues a write lease only when the target's folder exists
+    /// (`.originals` is made on the first edit of a Resource).
+    fn ensure_parent(&self, path: &str) -> Result<(), MethodError> {
+        if let Some((parent, _)) = path.rsplit_once('/') {
+            if !parent.is_empty() && !self.exists(parent)? {
+                self.call("mkdir", parent, json!({}))?;
+            }
+        }
+        Ok(())
+    }
+
     /// The whole file, streamed through a read lease.
     pub fn read(&self, path: &str) -> Result<Vec<u8>, MethodError> {
         let lease = self.call("leaseFile", path, json!({ "access": "read" }))?;
@@ -79,12 +90,14 @@ impl<'a> Root<'a> {
     /// Replace (or create) the file, streamed through a write lease; the
     /// target changes only at the commit.
     pub fn write(&self, path: &str, bytes: &[u8]) -> Result<(), MethodError> {
+        self.ensure_parent(path)?;
         let lease = self.call("leaseFile", path, json!({ "access": "write" }))?;
         write_lease(self.ctx, &lease["leaseId"], bytes, true)
     }
 
     /// Create the file only if it does not exist (`overwrite: false`).
     pub fn create(&self, path: &str, bytes: &[u8]) -> Result<(), MethodError> {
+        self.ensure_parent(path)?;
         let lease = self.call("leaseFile", path, json!({ "access": "write" }))?;
         write_lease(self.ctx, &lease["leaseId"], bytes, false)
     }

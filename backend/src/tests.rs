@@ -181,6 +181,8 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 struct World {
     files: BTreeMap<String, Vec<u8>>,
+    /// Folders inside the root (the root itself always exists).
+    dirs: std::collections::BTreeSet<String>,
     outside: BTreeMap<String, Vec<u8>>,
     config: serde_json::Map<String, Value>,
     revision: u64,
@@ -204,7 +206,11 @@ fn root_world(world: World) -> Rc<RefCell<World>> {
                 assert_eq!(params["profileId"], "image-files");
                 json!({ "rootGrantId": "G" })
             }
-            "localFs.resourceRoot.exists" => json!(w.files.contains_key(&path)),
+            "localFs.resourceRoot.exists" => json!(w.files.contains_key(&path) || w.dirs.contains(&path)),
+            "localFs.resourceRoot.mkdir" => {
+                w.dirs.insert(path);
+                Value::Null
+            }
             "localFs.resourceRoot.stat" => match w.files.get(&path) {
                 Some(bytes) => json!({ "size": bytes.len(), "isDir": false }),
                 None => return Err(("not_found".into(), "missing".into())),
@@ -212,6 +218,13 @@ fn root_world(world: World) -> Rc<RefCell<World>> {
             "localFs.resourceRoot.leaseFile" => {
                 let id = next(&w);
                 let write = params["access"] == "write";
+                // Core canonicalizes a write target's parent: a missing folder
+                // refuses the lease.
+                if let Some((parent, _)) = path.rsplit_once('/') {
+                    if write && !w.dirs.contains(parent) {
+                        return Err(("stale_context".into(), "root file lease could not be issued".into()));
+                    }
+                }
                 w.leases.insert(id.clone(), (path, write, false));
                 json!({ "leaseId": id })
             }
