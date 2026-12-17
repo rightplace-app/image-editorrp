@@ -684,7 +684,8 @@
         "kind:action",
         "safety:write",
         "transform"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.flipHorizontal",
@@ -741,7 +742,8 @@
         "kind:action",
         "safety:write",
         "transform"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.flipVertical",
@@ -798,7 +800,8 @@
         "kind:action",
         "safety:write",
         "transform"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.crop",
@@ -875,7 +878,8 @@
         "kind:action",
         "safety:write",
         "transform"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.resize",
@@ -946,7 +950,8 @@
         "kind:action",
         "safety:write",
         "transform"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.skew",
@@ -1015,7 +1020,8 @@
         "kind:action",
         "safety:write",
         "transform"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.adjustBrightness",
@@ -1078,7 +1084,8 @@
         "kind:action",
         "safety:write",
         "adjustment"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.adjustContrast",
@@ -1141,7 +1148,8 @@
         "kind:action",
         "safety:write",
         "adjustment"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.adjustSaturation",
@@ -1204,7 +1212,8 @@
         "kind:action",
         "safety:write",
         "adjustment"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.adjustExposure",
@@ -1267,7 +1276,8 @@
         "kind:action",
         "safety:write",
         "adjustment"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.adjustHue",
@@ -1330,7 +1340,8 @@
         "kind:action",
         "safety:write",
         "adjustment"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.adjustTemperature",
@@ -1393,7 +1404,8 @@
         "kind:action",
         "safety:write",
         "adjustment"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.adjustHighlights",
@@ -1456,7 +1468,8 @@
         "kind:action",
         "safety:write",
         "adjustment"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.adjustShadows",
@@ -1519,7 +1532,8 @@
         "kind:action",
         "safety:write",
         "adjustment"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.adjustTint",
@@ -1582,7 +1596,8 @@
         "kind:action",
         "safety:write",
         "adjustment"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.adjustLevels",
@@ -1667,7 +1682,8 @@
         "kind:action",
         "safety:write",
         "adjustment"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.adjustVibrance",
@@ -1730,7 +1746,8 @@
         "kind:action",
         "safety:write",
         "adjustment"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.adjustCurves",
@@ -1815,7 +1832,8 @@
         "kind:action",
         "safety:write",
         "adjustment"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.sharpen",
@@ -1878,7 +1896,8 @@
         "kind:action",
         "safety:write",
         "effect"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.blur",
@@ -1941,7 +1960,8 @@
         "kind:action",
         "safety:write",
         "effect"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.noiseReduction",
@@ -2004,7 +2024,8 @@
         "kind:action",
         "safety:write",
         "effect"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.grayscale",
@@ -2067,7 +2088,8 @@
         "kind:action",
         "safety:write",
         "effect"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.sepia",
@@ -2130,7 +2152,8 @@
         "kind:action",
         "safety:write",
         "effect"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.invert",
@@ -2193,7 +2216,8 @@
         "kind:action",
         "safety:write",
         "effect"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.grain",
@@ -2256,7 +2280,8 @@
         "kind:action",
         "safety:write",
         "effect"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.vignette",
@@ -2319,7 +2344,8 @@
         "kind:action",
         "safety:write",
         "effect"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.fade",
@@ -2382,7 +2408,8 @@
         "kind:action",
         "safety:write",
         "effect"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.pixelateRegion",
@@ -2465,7 +2492,8 @@
         "kind:action",
         "safety:write",
         "effect"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.blurRegion",
@@ -2548,7 +2576,8 @@
         "kind:action",
         "safety:write",
         "effect"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.drawRect",
@@ -2643,7 +2672,8 @@
         "kind:action",
         "safety:write",
         "drawing"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.drawEllipse",
@@ -2735,7 +2765,8 @@
         "kind:action",
         "safety:write",
         "drawing"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.drawLine",
@@ -2822,7 +2853,8 @@
         "kind:action",
         "safety:write",
         "drawing"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.drawPolygon",
@@ -2918,7 +2950,8 @@
         "kind:action",
         "safety:write",
         "drawing"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.drawStar",
@@ -3020,7 +3053,8 @@
         "kind:action",
         "safety:write",
         "drawing"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.drawPath",
@@ -3145,7 +3179,8 @@
         "kind:action",
         "safety:write",
         "drawing"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.drawArrow",
@@ -3237,7 +3272,8 @@
         "kind:action",
         "safety:write",
         "drawing"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.drawText",
@@ -3335,7 +3371,8 @@
         "kind:action",
         "safety:write",
         "drawing"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     },
     {
       "name": "@rightplace/image-editor.restoreOriginal",
@@ -3380,7 +3417,8 @@
         "kind:action",
         "safety:write",
         "backup"
-      ]
+      ],
+      "maxMemoryBytes": 805306368
     }
   ],
   "tools": [
