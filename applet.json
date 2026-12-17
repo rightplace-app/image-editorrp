@@ -1,0 +1,3357 @@
+{
+  "schemaVersion": 2,
+  "runtime": "portable",
+  "id": "@rightplace/image-editor",
+  "version": "0.2.0",
+  "name": "Image Editor",
+  "author": "RightPlace Team",
+  "icon": "Image",
+  "color": "#a855f7",
+  "category": "Visual & Design",
+  "description": "Photoshop-style image editor with layers, crop/resize/rotate, brightness/contrast/saturation, draw/annotate tools, and PNG/JPG/WEBP export. Ports the in-binary UI to a bundle.",
+  "agent_instruction": "Open, edit, and export raster images bound to an image_editor resource. Load image bytes via `openImage` (returns base64) and persist edited bytes via `saveImage`. For programmatic edits, use the image processing tools: **Transforms** \u2014 `rotate`, `flipHorizontal`, `flipVertical`, `crop`, `resize`, `skew`; **Adjustments** \u2014 `adjustBrightness`, `adjustContrast`, `adjustSaturation`, `adjustExposure`, `adjustHue`, `adjustTemperature`, `adjustHighlights`, `adjustShadows`, `adjustTint`, `adjustLevels`, `adjustVibrance`; **Effects** \u2014 `sharpen`, `blur`, `noiseReduction`, `grayscale`, `sepia`, `invert`, `grain`, `vignette`, `fade`, `pixelateRegion`, `blurRegion`; **Drawing** \u2014 `drawRect`, `drawEllipse`, `drawLine`, `drawPolygon`, `drawStar`, `drawPath`, `drawArrow`, `drawText`. Drawing tools rasterize shapes directly onto the image file. Colours are `#RRGGBB` or `#RRGGBBAA` hex. To draw complex shapes like flowers, combine multiple `drawEllipse` or use `drawPath` with bezier curves. Each processing tool takes a `resourceId` and operation-specific params, applies the edit in-place on the image file, and notifies other panels. Publish edited media to WordPress via `replaceMedia` and `syncContent`.",
+  "published": true,
+  "resourceTypes": [
+    "image_editor"
+  ],
+  "scopes": [
+    "image_editor:read",
+    "image_editor:write",
+    "image_editor:delete",
+    "image_editor:publish",
+    "fs:project",
+    "fs:project:write",
+    "events:emit",
+    "wordpress:write",
+    "wordpress:sync",
+    "resources:read",
+    "native:capabilities",
+    "methods:invoke",
+    "fs:local:read",
+    "fs:local:write",
+    "appcache:write",
+    "appcache:read",
+    "system:sidecar",
+    "filesystem:read",
+    "filesystem:write"
+  ],
+  "nativeCapabilities": {
+    "isolatedMethods": [
+      "@rightplace/image-editor.stageRenderedImageChunk",
+      "@rightplace/image-editor.replaceMedia",
+      "@rightplace/image-editor.syncContent"
+    ]
+  },
+  "categories": [
+    {
+      "id": "files",
+      "label": "Files"
+    },
+    {
+      "id": "wordpress",
+      "label": "WordPress"
+    },
+    {
+      "id": "system",
+      "label": "System"
+    },
+    {
+      "id": "events",
+      "label": "Events"
+    },
+    {
+      "id": "transforms",
+      "label": "Transforms"
+    },
+    {
+      "id": "adjustments",
+      "label": "Adjustments"
+    },
+    {
+      "id": "effects",
+      "label": "Effects"
+    },
+    {
+      "id": "drawing",
+      "label": "Drawing"
+    },
+    {
+      "id": "backup",
+      "label": "Backup"
+    }
+  ],
+  "methods": [
+    {
+      "name": "@rightplace/image-editor.health",
+      "category": "system",
+      "permission": "image_editor:read",
+      "defaultEnabled": true,
+      "description": "Liveness probe for image-editor sidecar registration. Returns ok + applet id + sidecar pid + node version + timestamp. No params required.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "appletId": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "nodeVersion": {
+            "type": "string"
+          },
+          "serverTs": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "appletId",
+          "pid",
+          "nodeVersion",
+          "serverTs"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata",
+        "health"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.getResourceContext",
+      "category": "system",
+      "permission": "image_editor:read",
+      "defaultEnabled": true,
+      "description": "Custom `rprp context resource` body for an image_editor scratchpad \u2014 surfaces the bound file path + dimensions if known.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "folderPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "markdown": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "markdown"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata",
+        "context"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.openImage",
+      "category": "files",
+      "permission": "image_editor:read",
+      "defaultEnabled": true,
+      "description": "Read an image file as base64 bytes for loading into the canvas. Wraps fs.readFileBase64.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "basePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "basePath"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "string",
+        "description": "Base64-encoded image bytes"
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.saveImage",
+      "category": "files",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Save the rendered canvas bytes (PNG/JPG/WEBP) or an .rpimg project to disk. Wraps fs.writeBinary.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "basePath": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "path",
+          "basePath",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.saveImageWithDialog",
+      "category": "files",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Shows the system Save dialog and writes edited image bytes there through the chosen file's lease; returns { path, name } or null when cancelled.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array"
+          },
+          "defaultFileName": {
+            "type": "string"
+          },
+          "defaultDirectory": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {},
+      "tags": [
+        "kind:setter",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.announceContentChanged",
+      "category": "events",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Tell other windows that this resource's content changed so they refetch. Wraps notify.resourceContentChanged.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "event"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.replaceMedia",
+      "category": "wordpress",
+      "permission": "image_editor:publish",
+      "defaultEnabled": false,
+      "description": "Replace a WordPress media attachment with a new file (publish edited image).",
+      "handler": "backend",
+      "scope": "global",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "attachmentId": {
+            "type": "number"
+          },
+          "filePath": {
+            "type": "string"
+          },
+          "artifactId": {
+            "type": "string"
+          },
+          "dataBase64": {
+            "type": "string"
+          },
+          "contentDigest": {
+            "type": "string"
+          },
+          "operationId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "attachmentId",
+          "filePath"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "description": "WordPress replace-media response payload"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.stageRenderedImageChunk",
+      "category": "files",
+      "permission": "image_editor:publish",
+      "defaultEnabled": true,
+      "description": "Stage one bounded chunk of the rendered image for WordPress publication.",
+      "handler": "backend",
+      "scope": "global",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "byteLength": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "contentDigest": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dataBase64": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationId",
+          "fileName",
+          "byteLength",
+          "contentDigest",
+          "offset",
+          "dataBase64"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "artifactId": {
+            "type": "string"
+          },
+          "bytesWritten": {
+            "type": "integer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "artifact": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "artifactId",
+          "bytesWritten",
+          "complete"
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.syncContent",
+      "category": "wordpress",
+      "permission": "image_editor:publish",
+      "defaultEnabled": false,
+      "description": "Trigger a WordPress content-sync for a specific origin table (e.g. wp_media) after publish.",
+      "handler": "backend",
+      "scope": "global",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "hostUuid": {
+            "type": "string"
+          },
+          "originTable": {
+            "type": "string"
+          },
+          "fields": {}
+        },
+        "required": [
+          "hostUuid",
+          "originTable"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "description": "WordPress content-sync response payload"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.rotate",
+      "category": "transforms",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Rotate the image by the given angle in degrees. Supports free rotation (any angle) and exact 90/180/270 fast paths.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "angle": {
+            "type": "number",
+            "description": "Degrees to rotate (positive = clockwise)"
+          },
+          "filePath": {
+            "type": "string",
+            "description": "Absolute path to the image file. If omitted, resolved from resource configJson."
+          }
+        },
+        "required": [
+          "resourceId",
+          "angle"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "transform"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.flipHorizontal",
+      "category": "transforms",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Mirror the image horizontally (left-right flip).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "transform"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.flipVertical",
+      "category": "transforms",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Mirror the image vertically (top-bottom flip).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "transform"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.crop",
+      "category": "transforms",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Crop the image to a rectangular region. Coordinates are in pixels from the top-left corner.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "transform"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.resize",
+      "category": "transforms",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Resize the image to the given dimensions (Lanczos3 filter). When maintainAspectRatio is true (default), the image fits within the given bounds.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maintainAspectRatio": {
+            "type": "boolean",
+            "default": true
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "width",
+          "height"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "transform"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.skew",
+      "category": "transforms",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Apply a shear/skew transform. shearX/shearY are normalized floats (typically 0 to 0.5). Canvas expands to fit the result.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "shearX": {
+            "type": "number",
+            "minimum": -0.5,
+            "maximum": 0.5
+          },
+          "shearY": {
+            "type": "number",
+            "minimum": -0.5,
+            "maximum": 0.5
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "shearX",
+          "shearY"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "transform"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.adjustBrightness",
+      "category": "adjustments",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Adjust image brightness. amount ranges from -100 (darken) to +100 (brighten).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "adjustment"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.adjustContrast",
+      "category": "adjustments",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Adjust image contrast. amount ranges from -100 (flatten) to +100 (increase).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "adjustment"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.adjustSaturation",
+      "category": "adjustments",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Adjust colour saturation. amount ranges from -100 (desaturate) to +100 (oversaturate).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "adjustment"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.adjustExposure",
+      "category": "adjustments",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Adjust exposure using a power-of-2 curve. amount ranges from -100 to +100.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "adjustment"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.adjustHue",
+      "category": "adjustments",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Rotate the hue of all pixels. degrees ranges from -180 to +180.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "degrees": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "degrees"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "adjustment"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.adjustTemperature",
+      "category": "adjustments",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Adjust colour temperature. Positive = warmer (more red), negative = cooler (more blue). Range: -100 to +100.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "adjustment"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.adjustHighlights",
+      "category": "adjustments",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Adjust the bright areas of the image. Positive brightens highlights, negative darkens them. Range: -100 to +100.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "adjustment"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.adjustShadows",
+      "category": "adjustments",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Adjust the dark areas of the image. Positive brightens shadows, negative darkens them. Range: -100 to +100.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "adjustment"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.adjustTint",
+      "category": "adjustments",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Adjust the green-magenta tint. Positive = magenta, negative = green. Range: -100 to +100.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "adjustment"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.adjustLevels",
+      "category": "adjustments",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Apply levels adjustment (black point, white point, gamma). Channel can be 'all', 'r', 'g', or 'b'.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "blackPoint": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "whitePoint": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "gamma": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 3
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "all",
+              "r",
+              "g",
+              "b"
+            ],
+            "default": "all"
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "blackPoint",
+          "whitePoint",
+          "gamma"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "adjustment"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.adjustVibrance",
+      "category": "adjustments",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Adjust vibrance \u2014 selectively boosts saturation of less-saturated pixels. Range: -100 to +100.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "adjustment"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.adjustCurves",
+      "category": "adjustments",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Apply a curves adjustment using control points. Each point is [input, output] where both are 0-255. Monotone cubic spline interpolation is used between points. Channel can be 'all', 'r', 'g', or 'b'.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "minItems": 2
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "all",
+              "r",
+              "g",
+              "b"
+            ],
+            "default": "all"
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "points"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "adjustment"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.sharpen",
+      "category": "effects",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Apply unsharp-mask sharpening. amount ranges from 0 (none) to 100 (maximum).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "effect"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.blur",
+      "category": "effects",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Apply box blur to the entire image. amount ranges from 0 (none) to 100 (radius 10px).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "effect"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.noiseReduction",
+      "category": "effects",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Apply edge-preserving noise reduction. amount ranges from 0 to 100.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "effect"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.grayscale",
+      "category": "effects",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Convert to grayscale with variable strength. amount 0 = no change, 100 = full grayscale.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "effect"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.sepia",
+      "category": "effects",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Apply sepia tone with variable strength. amount 0 = no change, 100 = full sepia.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "effect"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.invert",
+      "category": "effects",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Invert colours with variable strength. amount 0 = no change, 100 = full inversion.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "effect"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.grain",
+      "category": "effects",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Add film grain noise. amount ranges from 0 (none) to 100 (heavy grain).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "effect"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.vignette",
+      "category": "effects",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Apply a vignette (darken edges). amount ranges from 0 (none) to 100 (heavy darkening).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "effect"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.fade",
+      "category": "effects",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Apply a fade effect (lift blacks towards midtones). amount ranges from 0 to 100.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "effect"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.pixelateRegion",
+      "category": "effects",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Pixelate a rectangular region of the image. Useful for redacting faces or sensitive information.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "w": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "h": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "blockSize": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "x",
+          "y",
+          "w",
+          "h",
+          "blockSize"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "effect"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.blurRegion",
+      "category": "effects",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Blur a rectangular region of the image. strength ranges from 0 to 100 (radius up to 10px).",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "w": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "h": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "strength": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "x",
+          "y",
+          "w",
+          "h",
+          "strength"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "effect"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.drawRect",
+      "category": "drawing",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Draw a rectangle on the image. Supports optional rounded corners, fill colour, and stroke. Coordinates in pixels.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number",
+            "description": "X position of top-left corner"
+          },
+          "y": {
+            "type": "number",
+            "description": "Y position of top-left corner"
+          },
+          "width": {
+            "type": "number",
+            "minimum": 1
+          },
+          "height": {
+            "type": "number",
+            "minimum": 1
+          },
+          "cornerRadius": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Corner rounding radius (0 = sharp)"
+          },
+          "fillColor": {
+            "type": "string",
+            "description": "Fill colour as #RRGGBB or #RRGGBBAA hex"
+          },
+          "strokeColor": {
+            "type": "string",
+            "description": "Stroke colour as #RRGGBB or #RRGGBBAA hex"
+          },
+          "strokeWidth": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Stroke width in pixels"
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "drawing"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.drawEllipse",
+      "category": "drawing",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Draw an ellipse or circle on the image. Set rx=ry for a perfect circle. Supports fill and stroke.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "cx": {
+            "type": "number",
+            "description": "Center X coordinate"
+          },
+          "cy": {
+            "type": "number",
+            "description": "Center Y coordinate"
+          },
+          "rx": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Horizontal radius"
+          },
+          "ry": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Vertical radius"
+          },
+          "fillColor": {
+            "type": "string",
+            "description": "Fill colour as #RRGGBB or #RRGGBBAA hex"
+          },
+          "strokeColor": {
+            "type": "string",
+            "description": "Stroke colour as #RRGGBB or #RRGGBBAA hex"
+          },
+          "strokeWidth": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Stroke width in pixels"
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "cx",
+          "cy",
+          "rx",
+          "ry"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "drawing"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.drawLine",
+      "category": "drawing",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Draw a straight line between two points on the image. Supports variable thickness and anti-aliasing.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "x1": {
+            "type": "number"
+          },
+          "y1": {
+            "type": "number"
+          },
+          "x2": {
+            "type": "number"
+          },
+          "y2": {
+            "type": "number"
+          },
+          "color": {
+            "type": "string",
+            "description": "Line colour as #RRGGBB or #RRGGBBAA hex"
+          },
+          "thickness": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Line thickness in pixels (default 1)"
+          },
+          "antialiased": {
+            "type": "boolean",
+            "description": "Enable anti-aliasing (default true)"
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "x1",
+          "y1",
+          "x2",
+          "y2",
+          "color"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "drawing"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.drawPolygon",
+      "category": "drawing",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Draw a regular polygon (triangle, pentagon, hexagon, etc.) on the image. Specify center, radius, and number of sides.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "cx": {
+            "type": "number",
+            "description": "Center X coordinate"
+          },
+          "cy": {
+            "type": "number",
+            "description": "Center Y coordinate"
+          },
+          "radius": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Distance from center to each vertex"
+          },
+          "sides": {
+            "type": "integer",
+            "minimum": 3,
+            "description": "Number of sides (3=triangle, 5=pentagon, 6=hexagon, etc.)"
+          },
+          "rotation": {
+            "type": "number",
+            "description": "Rotation angle in degrees (default 0)"
+          },
+          "fillColor": {
+            "type": "string",
+            "description": "Fill colour as #RRGGBB or #RRGGBBAA hex"
+          },
+          "strokeColor": {
+            "type": "string",
+            "description": "Stroke colour as #RRGGBB or #RRGGBBAA hex"
+          },
+          "strokeWidth": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Stroke width in pixels"
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "cx",
+          "cy",
+          "radius",
+          "sides"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "drawing"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.drawStar",
+      "category": "drawing",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Draw a star or flower shape on the image. Alternates between outer and inner radius vertices. Adjust innerRatio to control the shape: 0.4 = classic star, 0.7+ = flower-like petals.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "cx": {
+            "type": "number",
+            "description": "Center X coordinate"
+          },
+          "cy": {
+            "type": "number",
+            "description": "Center Y coordinate"
+          },
+          "outerRadius": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Outer radius (tip of points)"
+          },
+          "points": {
+            "type": "integer",
+            "minimum": 2,
+            "description": "Number of points/tips on the star"
+          },
+          "innerRatio": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 0.99,
+            "description": "Inner radius as ratio of outer (default 0.4). Higher = wider petals."
+          },
+          "rotation": {
+            "type": "number",
+            "description": "Rotation angle in degrees (default 0)"
+          },
+          "fillColor": {
+            "type": "string",
+            "description": "Fill colour as #RRGGBB or #RRGGBBAA hex"
+          },
+          "strokeColor": {
+            "type": "string",
+            "description": "Stroke colour as #RRGGBB or #RRGGBBAA hex"
+          },
+          "strokeWidth": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Stroke width in pixels"
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "cx",
+          "cy",
+          "outerRadius",
+          "points"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "drawing"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.drawPath",
+      "category": "drawing",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Draw an SVG-style free-form path on the image using a sequence of commands (moveTo, lineTo, quadraticCurveTo, cubicCurveTo, arcTo, closePath). Supports fill and stroke.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "commands": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "moveTo",
+                    "lineTo",
+                    "quadraticCurveTo",
+                    "cubicCurveTo",
+                    "arcTo",
+                    "closePath"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "cpx": {
+                  "type": "number"
+                },
+                "cpy": {
+                  "type": "number"
+                },
+                "cp1x": {
+                  "type": "number"
+                },
+                "cp1y": {
+                  "type": "number"
+                },
+                "cp2x": {
+                  "type": "number"
+                },
+                "cp2y": {
+                  "type": "number"
+                },
+                "rx": {
+                  "type": "number"
+                },
+                "ry": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1
+          },
+          "fillColor": {
+            "type": "string",
+            "description": "Fill colour as #RRGGBB or #RRGGBBAA hex"
+          },
+          "strokeColor": {
+            "type": "string",
+            "description": "Stroke colour as #RRGGBB or #RRGGBBAA hex"
+          },
+          "strokeWidth": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Stroke width in pixels"
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "commands"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "drawing"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.drawArrow",
+      "category": "drawing",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Draw an arrow from one point to another on the image. Includes a triangular arrowhead at the endpoint.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "x1": {
+            "type": "number",
+            "description": "Start X coordinate"
+          },
+          "y1": {
+            "type": "number",
+            "description": "Start Y coordinate"
+          },
+          "x2": {
+            "type": "number",
+            "description": "End X coordinate (arrowhead tip)"
+          },
+          "y2": {
+            "type": "number",
+            "description": "End Y coordinate (arrowhead tip)"
+          },
+          "color": {
+            "type": "string",
+            "description": "Arrow colour as #RRGGBB or #RRGGBBAA hex"
+          },
+          "thickness": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Shaft thickness in pixels (default 2)"
+          },
+          "headSize": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Arrowhead size in pixels (default thickness*5)"
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "x1",
+          "y1",
+          "x2",
+          "y2",
+          "color"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "drawing"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.drawText",
+      "category": "drawing",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Draw text onto the image at the specified position. Renders using an embedded monospace font with configurable size, colour, and alignment.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number",
+            "description": "X position"
+          },
+          "y": {
+            "type": "number",
+            "description": "Y position (baseline)"
+          },
+          "text": {
+            "type": "string",
+            "description": "The text string to render"
+          },
+          "fontSize": {
+            "type": "number",
+            "minimum": 8,
+            "description": "Font size in pixels"
+          },
+          "color": {
+            "type": "string",
+            "description": "Text colour as #RRGGBB or #RRGGBBAA hex"
+          },
+          "opacity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Overall text opacity 0-1 (default 1.0)"
+          },
+          "alignment": {
+            "type": "string",
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ],
+            "description": "Horizontal alignment relative to x position (default left)"
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "x",
+          "y",
+          "text",
+          "fontSize",
+          "color"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "width",
+          "height",
+          "format",
+          "outputPath"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "drawing"
+      ]
+    },
+    {
+      "name": "@rightplace/image-editor.restoreOriginal",
+      "category": "backup",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Restore the image to its original state before any agent tool edits were applied. The backup is preserved so you can restore again after further edits.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "filePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "restoredTo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "restoredTo"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "backup"
+      ]
+    }
+  ],
+  "tools": [
+    "@rightplace/image-editor.health",
+    "@rightplace/image-editor.openImage",
+    "@rightplace/image-editor.saveImage",
+    "@rightplace/image-editor.replaceMedia",
+    "@rightplace/image-editor.syncContent",
+    "@rightplace/image-editor.rotate",
+    "@rightplace/image-editor.flipHorizontal",
+    "@rightplace/image-editor.flipVertical",
+    "@rightplace/image-editor.crop",
+    "@rightplace/image-editor.resize",
+    "@rightplace/image-editor.skew",
+    "@rightplace/image-editor.adjustBrightness",
+    "@rightplace/image-editor.adjustContrast",
+    "@rightplace/image-editor.adjustSaturation",
+    "@rightplace/image-editor.adjustExposure",
+    "@rightplace/image-editor.adjustHue",
+    "@rightplace/image-editor.adjustTemperature",
+    "@rightplace/image-editor.adjustHighlights",
+    "@rightplace/image-editor.adjustShadows",
+    "@rightplace/image-editor.adjustTint",
+    "@rightplace/image-editor.adjustLevels",
+    "@rightplace/image-editor.adjustVibrance",
+    "@rightplace/image-editor.adjustCurves",
+    "@rightplace/image-editor.sharpen",
+    "@rightplace/image-editor.blur",
+    "@rightplace/image-editor.noiseReduction",
+    "@rightplace/image-editor.grayscale",
+    "@rightplace/image-editor.sepia",
+    "@rightplace/image-editor.invert",
+    "@rightplace/image-editor.grain",
+    "@rightplace/image-editor.vignette",
+    "@rightplace/image-editor.fade",
+    "@rightplace/image-editor.pixelateRegion",
+    "@rightplace/image-editor.blurRegion",
+    "@rightplace/image-editor.drawRect",
+    "@rightplace/image-editor.drawEllipse",
+    "@rightplace/image-editor.drawLine",
+    "@rightplace/image-editor.drawPolygon",
+    "@rightplace/image-editor.drawStar",
+    "@rightplace/image-editor.drawPath",
+    "@rightplace/image-editor.drawArrow",
+    "@rightplace/image-editor.drawText",
+    "@rightplace/image-editor.restoreOriginal"
+  ],
+  "toolVersion": "2026-06-02-120000",
+  "events": {
+    "publishes": [
+      "@rightplace/image-editor.changed"
+    ],
+    "subscribes": []
+  },
+  "outboundUrl": [],
+  "folderTemplate": "rightplace/image-editor/{slug}",
+  "defaultTabType": "image_editor",
+  "availableAsUtil": {
+    "pathSegment": "imageeditor",
+    "label": "Image Editor"
+  },
+  "widgetPanels": [],
+  "addForm": {
+    "fields": [
+      {
+        "id": "name-env",
+        "type": "rp-name-env",
+        "key": "_meta",
+        "label": ""
+      }
+    ]
+  },
+  "frontend": {
+    "entry": "dist/index.js",
+    "mount": "mount",
+    "iframe": true
+  },
+  "skills": [
+    {
+      "id": "apply-filter",
+      "title": "Apply a Filter",
+      "description": "Apply a colour / tone adjustment (brightness, contrast, saturation, levels, curves, hue rotation, blur, sharpen) to an image and persist the filtered bytes.",
+      "path": "skills/apply-filter.md",
+      "requires": []
+    },
+    {
+      "id": "crop-image",
+      "title": "Crop an Image",
+      "description": "Trim an image to a rectangular region of interest, write the cropped bytes back to disk, and notify other panels that the resource content has changed.",
+      "path": "skills/crop-image.md",
+      "requires": []
+    },
+    {
+      "id": "export-image",
+      "title": "Export an Image",
+      "description": "Render the current layered project to a flat raster format (PNG / JPG / WEBP / AVIF) and write the bytes to a user-confirmed path.",
+      "path": "skills/export-image.md",
+      "requires": [
+        {
+          "method": "@rightplace/image-editor.replaceMedia"
+        }
+      ]
+    },
+    {
+      "id": "resize-image",
+      "title": "Resize an Image",
+      "description": "Scale an image to new dimensions (width / height in pixels) and persist the resized bytes back to disk via the host file commands.",
+      "path": "skills/resize-image.md",
+      "requires": []
+    },
+    {
+      "id": "add-watermark",
+      "title": "Add a Watermark",
+      "description": "Overlay a semi-transparent watermark (logo, badge, or diagonal pattern) onto an image using drawing primitives with alpha colours.",
+      "path": "skills/add-watermark.md",
+      "requires": []
+    },
+    {
+      "id": "redact-image",
+      "title": "Redact an Image",
+      "description": "Cover sensitive regions of an image with solid fills, pixelation, or blur to prevent information disclosure.",
+      "path": "skills/redact-image.md",
+      "requires": []
+    },
+    {
+      "id": "blog-thumbnail",
+      "title": "Create a Blog Thumbnail",
+      "description": "Turn any photo into a blog/social thumbnail with proper aspect ratio, sizing, title text, and author credit.",
+      "path": "skills/blog-thumbnail.md",
+      "requires": [
+        {
+          "method": "@rightplace/image-editor.crop"
+        },
+        {
+          "method": "@rightplace/image-editor.resize"
+        },
+        {
+          "method": "@rightplace/image-editor.adjustContrast"
+        },
+        {
+          "method": "@rightplace/image-editor.vignette"
+        },
+        {
+          "method": "@rightplace/image-editor.drawRect"
+        },
+        {
+          "method": "@rightplace/image-editor.drawLine"
+        },
+        {
+          "method": "@rightplace/image-editor.drawText"
+        }
+      ]
+    }
+  ],
+  "portable": {
+    "profile": "portable-wasm-v1",
+    "methodsEntry": "dist/methods.wasm",
+    "commands": [
+      "cmd_fs_read_file_base64",
+      "cmd_fs_stat",
+      "cmd_fs_write_binary",
+      "cmd_get_project",
+      "cmd_get_resource",
+      "cmd_image_backup_manage",
+      "cmd_image_process",
+      "cmd_notify_resource_content_changed"
+    ]
+  },
+  "package": {
+    "sdkVersion": "^0.1.0",
+    "minHostVersion": "1.0.0-rc.20",
+    "publisher": {
+      "name": "RightPlace"
+    },
+    "requiresPlatformApi": {
+      "methods": 1
+    }
+  },
+  "maturity": "beta"
+}

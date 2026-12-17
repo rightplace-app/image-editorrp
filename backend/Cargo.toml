@@ -1,0 +1,23 @@
+[package]
+name = "image-editor-methods"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Rust methods of @rightplace/image-editor (profile portable-wasm-v1, desktop-design.md section 21)."
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rp-applet-guest = { version = "0.1" }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
