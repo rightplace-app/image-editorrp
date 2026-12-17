@@ -55,8 +55,7 @@ fn run_operation(ctx: &Ctx, path: &str, operation: Value) -> R {
         root.create(&backup, &input)?;
     }
     let operation = engine::parse::operation(&operation).map_err(MethodError::new)?;
-    let out = engine::process(&input, path, path, &operation).map_err(MethodError::new)?;
-    drop(input);
+    let out = engine::process(input, path, path, &operation).map_err(MethodError::new)?;
     root.write(path, &out.bytes)?;
     Ok(json!({ "ok": true, "width": out.width, "height": out.height, "format": out.format, "outputPath": path }))
 }

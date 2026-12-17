@@ -245,6 +245,56 @@ pub enum PathCommand {
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
+/// Copies of the source rows a neighbourhood filter still reads, so the
+/// filter can write its output over the image itself instead of into a
+/// second full buffer (docs/proposals/2026-12-17-image-editor-wasm-processing.md
+/// 7.3). The window holds rows `y - radius ..= y + radius`; a row is copied
+/// before the filter writes it, so every read sees the source value.
+struct SourceRows {
+    width: u32,
+    height: u32,
+    radius: u32,
+    first: u32,
+    rows: std::collections::VecDeque<Vec<u8>>,
+}
+
+impl SourceRows {
+    fn new(img: &RgbaImage, radius: u32, start_y: u32) -> Self {
+        let (width, height) = img.dimensions();
+        let first = start_y.saturating_sub(radius).min(height);
+        let mut rows = Self { width, height, radius, first, rows: Default::default() };
+        rows.fill(img, start_y);
+        rows
+    }
+
+    fn fill(&mut self, img: &RgbaImage, y: u32) {
+        let last = y.saturating_add(self.radius).min(self.height.saturating_sub(1));
+        let stride = self.width as usize * 4;
+        while self.height > 0 && self.first + (self.rows.len() as u32) <= last {
+            let row = (self.first + self.rows.len() as u32) as usize;
+            self.rows.push_back(img.as_raw()[row * stride..(row + 1) * stride].to_vec());
+        }
+    }
+
+    /// Call before writing row `y`.
+    fn advance_to(&mut self, img: &RgbaImage, y: u32) {
+        while self.first + self.radius < y && !self.rows.is_empty() {
+            self.rows.pop_front();
+            self.first += 1;
+        }
+        if self.rows.is_empty() {
+            self.first = y.saturating_sub(self.radius);
+        }
+        self.fill(img, y);
+    }
+
+    fn get(&self, x: u32, y: u32) -> Rgba<u8> {
+        let row = &self.rows[(y - self.first) as usize];
+        let i = x as usize * 4;
+        Rgba([row[i], row[i + 1], row[i + 2], row[i + 3]])
+    }
+}
+
 fn clamp(v: f64) -> u8 {
     v.round().max(0.0).min(255.0) as u8
 }
@@ -263,6 +313,53 @@ pub(super) fn format_from_path(path: &str) -> String {
 }
 
 // ── Public dispatch ──────────────────────────────────────────────────
+
+/// True when `apply` turns the image into RGBA8 before any work, so the
+/// decoder may produce RGBA8 straight away (proposal 7.3) with the same
+/// result. Mirrors every early return of the operations below that hands
+/// back the image unchanged in its own colour type: a zero amount, a blur
+/// radius of zero, a block size of 1, an empty path, the 90/180/270 rotations
+/// and the operations that keep the colour type (flips, crop, resize).
+pub fn converts_to_rgba(op: &ImageOperation) -> bool {
+    use ImageOperation as O;
+    match op {
+        O::Rotate { angle } => {
+            let a = ((angle % 360.0) + 360.0) % 360.0;
+            !((a - 90.0).abs() < 0.01 || (a - 180.0).abs() < 0.01 || (a - 270.0).abs() < 0.01)
+        }
+        O::FlipHorizontal | O::FlipVertical | O::Crop { .. } | O::Resize { .. } => false,
+        O::Skew { .. } | O::AdjustLevels { .. } | O::AdjustCurves { .. } => true,
+        O::AdjustBrightness { amount }
+        | O::AdjustContrast { amount }
+        | O::AdjustSaturation { amount }
+        | O::AdjustExposure { amount }
+        | O::AdjustTemperature { amount }
+        | O::AdjustHighlights { amount }
+        | O::AdjustShadows { amount }
+        | O::AdjustTint { amount }
+        | O::AdjustVibrance { amount }
+        | O::Sharpen { amount }
+        | O::NoiseReduction { amount }
+        | O::Grayscale { amount }
+        | O::Sepia { amount }
+        | O::Invert { amount }
+        | O::Grain { amount }
+        | O::Vignette { amount }
+        | O::Fade { amount } => *amount != 0.0,
+        O::AdjustHue { degrees } => *degrees != 0.0,
+        O::Blur { amount } => *amount != 0.0 && ((amount / 100.0) * 10.0).round() as i32 > 0,
+        O::PixelateRegion { block_size, .. } => *block_size > 1,
+        O::BlurRegion { strength, .. } => *strength != 0.0,
+        O::DrawPath { commands, .. } => !commands.is_empty(),
+        O::DrawRect { .. }
+        | O::DrawEllipse { .. }
+        | O::DrawLine { .. }
+        | O::DrawPolygon { .. }
+        | O::DrawStar { .. }
+        | O::DrawArrow { .. }
+        | O::DrawText { .. } => true,
+    }
+}
 
 pub fn apply(img: DynamicImage, op: &ImageOperation) -> Result<DynamicImage, String> {
     match op {
@@ -475,7 +572,7 @@ fn op_rotate(img: DynamicImage, angle: f64) -> Result<DynamicImage, String> {
     }
 
     // Free rotation — matches useImageEditor.ts lines 838-855
-    let rgba = img.to_rgba8();
+    let rgba = img.into_rgba8();
     let (sw, sh) = rgba.dimensions();
     let rad = angle.to_radians();
     let cos_a = rad.cos().abs();
@@ -531,7 +628,7 @@ fn op_resize(img: DynamicImage, w: u32, h: u32, maintain: bool) -> Result<Dynami
 
 fn op_skew(img: DynamicImage, shear_x: f64, shear_y: f64) -> Result<DynamicImage, String> {
     // Matches useImageEditor.ts lines 859-876
-    let rgba = img.to_rgba8();
+    let rgba = img.into_rgba8();
     let (sw, sh) = rgba.dimensions();
 
     let abs_x = shear_x.abs() * sh as f64;
@@ -574,7 +671,7 @@ fn op_brightness(img: DynamicImage, amount: f64) -> Result<DynamicImage, String>
     if amount == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let factor = 1.0 + amount / 100.0;
     for p in rgba.pixels_mut() {
         p[0] = clamp(p[0] as f64 * factor);
@@ -588,7 +685,7 @@ fn op_contrast(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
     if amount == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let factor = 1.0 + amount / 100.0;
     for p in rgba.pixels_mut() {
         p[0] = clamp((p[0] as f64 - 128.0) * factor + 128.0);
@@ -602,7 +699,7 @@ fn op_saturation(img: DynamicImage, amount: f64) -> Result<DynamicImage, String>
     if amount == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let s = 1.0 + amount / 100.0;
     for p in rgba.pixels_mut() {
         let (r, g, b) = (p[0] as f64, p[1] as f64, p[2] as f64);
@@ -618,7 +715,7 @@ fn op_exposure(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
     if amount == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let factor = 2.0_f64.powf(amount / 100.0);
     for p in rgba.pixels_mut() {
         p[0] = clamp(p[0] as f64 * factor);
@@ -632,7 +729,7 @@ fn op_hue(img: DynamicImage, degrees: f64) -> Result<DynamicImage, String> {
     if degrees == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let rad = degrees.to_radians();
     let cos = rad.cos();
     let sin = rad.sin();
@@ -658,7 +755,7 @@ fn op_temperature(img: DynamicImage, amount: f64) -> Result<DynamicImage, String
     if amount == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let strength = amount / 100.0;
     let r_shift = strength * 20.0;
     let b_shift = -strength * 20.0;
@@ -673,7 +770,7 @@ fn op_highlights(img: DynamicImage, amount: f64) -> Result<DynamicImage, String>
     if amount == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let strength = amount / 100.0;
     for p in rgba.pixels_mut() {
         let (r, g, b) = (p[0] as f64, p[1] as f64, p[2] as f64);
@@ -692,7 +789,7 @@ fn op_shadows(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
     if amount == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let strength = amount / 100.0;
     for p in rgba.pixels_mut() {
         let (r, g, b) = (p[0] as f64, p[1] as f64, p[2] as f64);
@@ -711,7 +808,7 @@ fn op_tint(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
     if amount == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let strength = amount / 100.0;
     let g_shift = -strength * 15.0;
     let rm_shift = strength * 8.0;
@@ -730,7 +827,7 @@ fn op_levels(
     gamma: f64,
     channel: &str,
 ) -> Result<DynamicImage, String> {
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let range = (white_point - black_point).max(1.0);
     let inv_gamma = 1.0 / gamma;
     let channels: Vec<usize> = match channel {
@@ -752,7 +849,7 @@ fn op_vibrance(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
     if amount == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let strength = amount / 100.0;
     for p in rgba.pixels_mut() {
         let (r, g, b) = (p[0] as f64, p[1] as f64, p[2] as f64);
@@ -881,7 +978,7 @@ fn op_curves(
         return Err("Curves requires at least 2 control points".to_string());
     }
     let lut = build_curves_lut(points);
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let channels: Vec<usize> = match channel {
         "r" => vec![0],
         "g" => vec![1],
@@ -902,18 +999,20 @@ fn op_sharpen(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
     if amount == 0.0 {
         return Ok(img);
     }
-    let rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let (w, h) = rgba.dimensions();
     let strength = amount / 100.0;
-    let mut out = rgba.clone();
+    // In place: `src` keeps the source rows the 3x3 window still reads.
+    let mut src = SourceRows::new(&rgba, 1, 1);
     for y in 1..h.saturating_sub(1) {
+        src.advance_to(&rgba, y);
         for x in 1..w.saturating_sub(1) {
-            let center = rgba.get_pixel(x, y);
-            let top = rgba.get_pixel(x, y - 1);
-            let bot = rgba.get_pixel(x, y + 1);
-            let left = rgba.get_pixel(x - 1, y);
-            let right = rgba.get_pixel(x + 1, y);
-            let op = out.get_pixel_mut(x, y);
+            let center = src.get(x, y);
+            let top = src.get(x, y - 1);
+            let bot = src.get(x, y + 1);
+            let left = src.get(x - 1, y);
+            let right = src.get(x + 1, y);
+            let op = rgba.get_pixel_mut(x, y);
             for c in 0..3 {
                 let cv = center[c] as f64 * 5.0;
                 let nv = top[c] as f64 + bot[c] as f64 + left[c] as f64 + right[c] as f64;
@@ -922,21 +1021,23 @@ fn op_sharpen(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
             }
         }
     }
-    Ok(DynamicImage::ImageRgba8(out))
+    Ok(DynamicImage::ImageRgba8(rgba))
 }
 
 fn op_blur(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
     if amount == 0.0 {
         return Ok(img);
     }
-    let rgba = img.to_rgba8();
-    let (w, h) = rgba.dimensions();
     let radius = ((amount / 100.0) * 10.0).round() as i32;
     if radius <= 0 {
         return Ok(img);
     }
-    let mut out = rgba.clone();
+    let mut rgba = img.into_rgba8();
+    let (w, h) = rgba.dimensions();
+    // In place: `src` keeps the 2r+1 source rows around the current row.
+    let mut src = SourceRows::new(&rgba, radius as u32, 0);
     for y in 0..h {
+        src.advance_to(&rgba, y);
         for x in 0..w {
             let mut sr = 0u32;
             let mut sg = 0u32;
@@ -947,7 +1048,7 @@ fn op_blur(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
                     let nx = x as i32 + dx;
                     let ny = y as i32 + dy;
                     if nx >= 0 && nx < w as i32 && ny >= 0 && ny < h as i32 {
-                        let p = rgba.get_pixel(nx as u32, ny as u32);
+                        let p = src.get(nx as u32, ny as u32);
                         sr += p[0] as u32;
                         sg += p[1] as u32;
                         sb += p[2] as u32;
@@ -955,27 +1056,29 @@ fn op_blur(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
                     }
                 }
             }
-            let op = out.get_pixel_mut(x, y);
+            let op = rgba.get_pixel_mut(x, y);
             op[0] = (sr / count) as u8;
             op[1] = (sg / count) as u8;
             op[2] = (sb / count) as u8;
         }
     }
-    Ok(DynamicImage::ImageRgba8(out))
+    Ok(DynamicImage::ImageRgba8(rgba))
 }
 
 fn op_noise_reduction(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
     if amount == 0.0 {
         return Ok(img);
     }
-    let rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let (w, h) = rgba.dimensions();
     let strength = amount / 100.0;
     let threshold = 15.0 + strength * 40.0;
-    let mut out = rgba.clone();
+    // In place: `src` keeps the source rows the 3x3 window still reads.
+    let mut src = SourceRows::new(&rgba, 1, 1);
     for y in 1..h.saturating_sub(1) {
+        src.advance_to(&rgba, y);
         for x in 1..w.saturating_sub(1) {
-            let center = rgba.get_pixel(x, y);
+            let center = src.get(x, y);
             let cr = center[0] as f64;
             let cg = center[1] as f64;
             let cb = center[2] as f64;
@@ -988,7 +1091,7 @@ fn op_noise_reduction(img: DynamicImage, amount: f64) -> Result<DynamicImage, St
                     if dx == 0 && dy == 0 {
                         continue;
                     }
-                    let np = rgba.get_pixel((x as i32 + dx) as u32, (y as i32 + dy) as u32);
+                    let np = src.get((x as i32 + dx) as u32, (y as i32 + dy) as u32);
                     let nr = np[0] as f64;
                     let ng = np[1] as f64;
                     let nb = np[2] as f64;
@@ -1001,20 +1104,20 @@ fn op_noise_reduction(img: DynamicImage, amount: f64) -> Result<DynamicImage, St
                     }
                 }
             }
-            let op = out.get_pixel_mut(x, y);
+            let op = rgba.get_pixel_mut(x, y);
             op[0] = clamp(cr + (sr / count - cr) * strength);
             op[1] = clamp(cg + (sg / count - cg) * strength);
             op[2] = clamp(cb + (sb / count - cb) * strength);
         }
     }
-    Ok(DynamicImage::ImageRgba8(out))
+    Ok(DynamicImage::ImageRgba8(rgba))
 }
 
 fn op_grayscale(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
     if amount == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let s = amount / 100.0;
     for p in rgba.pixels_mut() {
         let (r, g, b) = (p[0] as f64, p[1] as f64, p[2] as f64);
@@ -1030,7 +1133,7 @@ fn op_sepia(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
     if amount == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let s = amount / 100.0;
     for p in rgba.pixels_mut() {
         let (r, g, b) = (p[0] as f64, p[1] as f64, p[2] as f64);
@@ -1048,7 +1151,7 @@ fn op_invert(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
     if amount == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let s = amount / 100.0;
     for p in rgba.pixels_mut() {
         p[0] = clamp(p[0] as f64 + (255.0 - p[0] as f64 * 2.0) * s);
@@ -1062,7 +1165,7 @@ fn op_grain(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
     if amount == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let strength = (amount / 100.0) * 50.0;
     let mut rng = super::rng::Rng::from_guest();
     for p in rgba.pixels_mut() {
@@ -1078,7 +1181,7 @@ fn op_vignette(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
     if amount == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let (w, h) = rgba.dimensions();
     let strength = amount / 100.0;
     let cx = w as f64 / 2.0;
@@ -1103,7 +1206,7 @@ fn op_fade(img: DynamicImage, amount: f64) -> Result<DynamicImage, String> {
     if amount == 0.0 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let lift = (amount / 200.0) * 255.0;
     let factor = amount / 200.0;
     for p in rgba.pixels_mut() {
@@ -1125,7 +1228,7 @@ fn op_pixelate_region(
     if block_size <= 1 {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let (iw, ih) = rgba.dimensions();
     let end_x = (x + w).min(iw);
     let end_y = (y + h).min(ih);
@@ -1450,7 +1553,7 @@ fn op_blur_region(
     if strength == 0.0 {
         return Ok(img);
     }
-    let rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let (iw, ih) = rgba.dimensions();
     let end_x = (x + w).min(iw);
     let end_y = (y + h).min(ih);
@@ -1459,8 +1562,10 @@ fn op_blur_region(
         return Ok(DynamicImage::ImageRgba8(rgba));
     }
 
-    let mut out = rgba.clone();
+    // In place: `src` keeps the source rows around the current region row.
+    let mut src = SourceRows::new(&rgba, radius as u32, y);
     for py in y..end_y {
+        src.advance_to(&rgba, py);
         for px in x..end_x {
             let mut sr = 0u32;
             let mut sg = 0u32;
@@ -1471,7 +1576,7 @@ fn op_blur_region(
                     let nx = px as i32 + dx;
                     let ny = py as i32 + dy;
                     if nx >= 0 && nx < iw as i32 && ny >= 0 && ny < ih as i32 {
-                        let p = rgba.get_pixel(nx as u32, ny as u32);
+                        let p = src.get(nx as u32, ny as u32);
                         sr += p[0] as u32;
                         sg += p[1] as u32;
                         sb += p[2] as u32;
@@ -1479,13 +1584,13 @@ fn op_blur_region(
                     }
                 }
             }
-            let op = out.get_pixel_mut(px, py);
+            let op = rgba.get_pixel_mut(px, py);
             op[0] = (sr / count) as u8;
             op[1] = (sg / count) as u8;
             op[2] = (sb / count) as u8;
         }
     }
-    Ok(DynamicImage::ImageRgba8(out))
+    Ok(DynamicImage::ImageRgba8(rgba))
 }
 
 // ── Drawing implementations ─────────────────────────────────────────
@@ -1501,7 +1606,7 @@ fn op_draw_rect(
     stroke_color: Option<&str>,
     stroke_width: Option<f64>,
 ) -> Result<DynamicImage, String> {
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let cr = corner_radius.unwrap_or(0.0);
     let sw = stroke_width.unwrap_or(1.0);
 
@@ -1576,7 +1681,7 @@ fn op_draw_ellipse(
     stroke_color: Option<&str>,
     stroke_width: Option<f64>,
 ) -> Result<DynamicImage, String> {
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let sw = stroke_width.unwrap_or(1.0);
 
     if let Some(fc) = fill_color {
@@ -1598,7 +1703,7 @@ fn op_draw_line(
     thickness: Option<f64>,
     antialiased: Option<bool>,
 ) -> Result<DynamicImage, String> {
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let c = parse_color(color)?;
     let t = thickness.unwrap_or(1.0);
     let aa = antialiased.unwrap_or(true);
@@ -1631,7 +1736,7 @@ fn op_draw_polygon(
     if sides < 3 {
         return Err("Polygon must have at least 3 sides".to_string());
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let rot = rotation.unwrap_or(0.0);
     let sw = stroke_width.unwrap_or(1.0);
     let pts = regular_polygon_points(cx, cy, radius, sides, rot);
@@ -1660,7 +1765,7 @@ fn op_draw_star(
     if num_points < 2 {
         return Err("Star must have at least 2 points".to_string());
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let ratio = inner_ratio.unwrap_or(0.4);
     let inner_r = outer_radius * ratio;
     let rot = rotation.unwrap_or(0.0);
@@ -1686,7 +1791,7 @@ fn op_draw_path(
     if commands.is_empty() {
         return Ok(img);
     }
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let sw = stroke_width.unwrap_or(1.0);
 
     // Flatten path commands into polyline segments
@@ -1787,7 +1892,7 @@ fn op_draw_arrow(
     thickness: Option<f64>,
     head_size: Option<f64>,
 ) -> Result<DynamicImage, String> {
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let c = parse_color(color)?;
     let t = thickness.unwrap_or(2.0);
     let hs = head_size.unwrap_or(t * 5.0);
@@ -1862,7 +1967,7 @@ fn op_draw_text(
     let line_metrics = font.horizontal_line_metrics(size);
     let ascent = line_metrics.map(|m| m.ascent).unwrap_or(size * 0.8);
 
-    let mut rgba = img.to_rgba8();
+    let mut rgba = img.into_rgba8();
     let (img_w, img_h) = (rgba.width() as i32, rgba.height() as i32);
 
     let mut cursor_x = start_x;

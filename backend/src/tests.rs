@@ -335,7 +335,7 @@ fn the_engine_output_is_what_is_written() {
     let world = root_world(with_image("a/b.png", input.clone()));
     call("adjustBrightness", json!({ "resourceId": "R1", "amount": 30 })).unwrap();
     let op = crate::engine::parse::operation(&json!({ "type": "adjustBrightness", "amount": 30 })).unwrap();
-    let expected = crate::engine::process(&input, "a/b.png", "a/b.png", &op).unwrap();
+    let expected = crate::engine::process(input.clone(), "a/b.png", "a/b.png", &op).unwrap();
     assert_eq!(world.borrow().files["a/b.png"], expected.bytes);
 }
 

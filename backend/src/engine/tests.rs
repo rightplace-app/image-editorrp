@@ -14,7 +14,7 @@ fn run(input: &str, op: &Value) -> Result<Value, String> {
     let bytes = std::fs::read(format!("{DATA}/{input}")).unwrap();
     let operation = parse::operation(op)?;
     let ext = input.rsplit('.').next().unwrap();
-    let out = process(&bytes, input, &format!("o.{ext}"), &operation)?;
+    let out = process(bytes, input, &format!("o.{ext}"), &operation)?;
     let sha: String = Sha256::digest(&out.bytes).iter().map(|b| format!("{b:02x}")).collect();
     Ok(serde_json::json!({ "width": out.width, "height": out.height, "format": out.format, "sha256": sha }))
 }
@@ -44,7 +44,7 @@ fn matches_core_engine_for_every_case() {
 fn grain_changes_pixels_within_its_strength() {
     let bytes = std::fs::read(format!("{DATA}/in.png")).unwrap();
     let op = parse::operation(&serde_json::json!({ "type": "grain", "amount": 40 })).unwrap();
-    let out = process(&bytes, "in.png", "o.png", &op).unwrap();
+    let out = process(bytes.clone(), "in.png", "o.png", &op).unwrap();
     let before = image::load_from_memory(&bytes).unwrap().to_rgba8();
     let after = image::load_from_memory(&out.bytes).unwrap().to_rgba8();
     assert_eq!(before.dimensions(), after.dimensions());
@@ -60,4 +60,23 @@ fn grain_changes_pixels_within_its_strength() {
         }
     }
     assert!(changed > before.len() / 8, "grain changed only {changed} pixels");
+}
+
+/// The same check on photo-sized images kept outside the repository:
+/// `IE_BIG_DIR` holds `in.jpg`, `in.png` and `golden.json` made by the same
+/// Core oracle. Run with `cargo test -- --ignored`.
+#[test]
+#[ignore]
+fn matches_core_engine_on_large_images() {
+    let dir = std::env::var("IE_BIG_DIR").expect("IE_BIG_DIR");
+    let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(format!("{dir}/golden.json")).unwrap()).unwrap();
+    for case in &cases {
+        let input = case["input"].as_str().unwrap();
+        let bytes = std::fs::read(format!("{dir}/{input}")).unwrap();
+        let ext = input.rsplit('.').next().unwrap();
+        let op = parse::operation(&case["op"]).unwrap();
+        let out = process(bytes, input, &format!("o.{ext}"), &op).unwrap();
+        let sha: String = Sha256::digest(&out.bytes).iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(sha, case["ok"]["sha256"].as_str().unwrap(), "{} / {input}", case["name"]);
+    }
 }
