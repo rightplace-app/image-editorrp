@@ -272,8 +272,8 @@ fn save_image_with_dialog(ctx: &Ctx, params: BytesParams) -> R {
 }
 
 fn announce_content_changed(ctx: &Ctx, params: Value) -> R {
-    schema::parse(&params, &[string("resourceId")])?;
-    ctx.op("resource.notifyContentChanged", json!({}))?;
+    let args = schema::parse(&params, &[string("resourceId")])?;
+    process::notify_changed(ctx, args["resourceId"].as_str().unwrap_or_default())?;
     Ok(Value::Null)
 }
 

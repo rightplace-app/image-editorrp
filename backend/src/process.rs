@@ -78,7 +78,7 @@ fn process(ctx: &Ctx, params: Value, kind: &str, fields: &[Field]) -> R {
 
     let path = image_path(ctx, &resource_id, explicit)?;
     let result = run_operation(ctx, &path, Value::Object(operation))?;
-    ctx.op("resource.notifyContentChanged", json!({}))?;
+    notify_changed(ctx, &resource_id)?;
     Ok(result)
 }
 
@@ -135,7 +135,8 @@ image_methods! {
 
 pub fn restore_original(ctx: &Ctx, params: Value) -> R {
     let parsed = schema::parse(&params, &[RESOURCE_ID, FILE_PATH])?;
-    let path = image_path(ctx, parsed["resourceId"].as_str().unwrap_or_default(), parsed.get("filePath").and_then(Value::as_str))?;
+    let resource_id = parsed["resourceId"].as_str().unwrap_or_default();
+    let path = image_path(ctx, resource_id, parsed.get("filePath").and_then(Value::as_str))?;
     let backup = backup_path(&path);
     let root = Root::open(ctx)?;
     if !root.exists(&backup)? {
@@ -143,6 +144,18 @@ pub fn restore_original(ctx: &Ctx, params: Value) -> R {
     }
     let bytes = root.read(&backup)?;
     root.write(&path, &bytes)?;
-    ctx.op("resource.notifyContentChanged", json!({}))?;
+    notify_changed(ctx, resource_id)?;
     Ok(json!({ "ok": true, "restoredTo": path }))
+}
+
+/// Tell open views that the Resource's content changed. Core takes the notice
+/// only through a native binding of this invocation (as Canvas sends it).
+pub fn notify_changed(ctx: &Ctx, resource_id: &str) -> Result<(), MethodError> {
+    let binding = ctx.op("session.bindCurrent", json!({}))?;
+    let binding_ref = binding
+        .get("bindingRef")
+        .cloned()
+        .ok_or_else(|| MethodError::new("RightPlace did not bind this call"))?;
+    ctx.op("resource.notifyContentChanged", json!({ "resourceId": resource_id, "bindingRef": binding_ref }))?;
+    Ok(())
 }

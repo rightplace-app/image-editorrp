@@ -280,7 +280,11 @@ fn root_world(world: World) -> Rc<RefCell<World>> {
                 w.revision += 1;
                 json!({ "config": w.config, "revision": w.revision })
             }
+            "session.bindCurrent" => json!({ "bindingRef": "B" }),
             "resource.notifyContentChanged" => {
+                // Core refuses the notice without this invocation's binding.
+                assert_eq!(params["bindingRef"], "B");
+                assert!(params["resourceId"].as_str().is_some_and(|id| !id.is_empty()));
                 w.notified += 1;
                 Value::Null
             }
