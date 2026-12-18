@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "runtime": "portable",
   "id": "@rightplace/image-editor",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "name": "Image Editor",
   "author": "RightPlace Team",
   "icon": "Image",
