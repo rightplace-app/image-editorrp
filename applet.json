@@ -3586,6 +3586,5 @@
     "requiresPlatformApi": {
       "methods": 1
     }
-  },
-  "maturity": "beta"
+  }
 }
