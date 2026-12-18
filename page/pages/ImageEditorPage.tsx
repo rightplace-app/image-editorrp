@@ -166,6 +166,31 @@ function isImageFile(path: string): boolean {
   return IMAGE_EXTS.has(ext);
 }
 
+/** Core refuses the system file picker where the page runs in a web browser. */
+function isPickerUnavailable(error: unknown): boolean {
+  const record = (error && typeof error === "object" ? error : {}) as Record<string, unknown>;
+  const text = `${String(record.code ?? "")} ${errorText(error)}`;
+  return /isn['’]t available in the browser|permission_denied/i.test(text);
+}
+
+/** The page's own file chooser; resolves null when the user cancels. */
+function chooseFileInPage(accept: string): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = accept;
+    input.style.display = "none";
+    const done = (file: File | null) => {
+      input.remove();
+      resolve(file);
+    };
+    input.addEventListener("change", () => done(input.files?.[0] ?? null));
+    input.addEventListener("cancel", () => done(null));
+    document.body.appendChild(input);
+    input.click();
+  });
+}
+
 // ── Adjustment Sections ─────────────────────────────────────────────
 
 const ADJUSTMENT_SECTIONS = [
@@ -373,6 +398,7 @@ type CropDragInfo =
 
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import type { ImageEditorDataSource } from "../adapter/index.js";
+import type { ImportedImage } from "../adapter/types.js";
 
 interface ImageEditorPageProps {
   ctx: AppletCtx;
@@ -504,17 +530,31 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
       try {
         type Seed = { filePath?: string; wpOrigin?: { resourceId: string; attachmentId: number }; embedded?: boolean };
         const workspaces = (ctx.sdk as unknown as { workspaces?: { takeSeed?(): Promise<unknown> } }).workspaces;
-        if (!workspaces?.takeSeed) return;
-        const seed = (await workspaces.takeSeed()) as Seed | null | undefined;
-        if (!seed || typeof seed !== "object") return;
-        if (seed.filePath) setFilePath(seed.filePath);
-        if (seed.wpOrigin) setWpOrigin(seed.wpOrigin);
-        if (seed.embedded) setEmbedded(true);
+        const seed = workspaces?.takeSeed ? ((await workspaces.takeSeed()) as Seed | null | undefined) : null;
+        if (seed && typeof seed === "object") {
+          if (seed.wpOrigin) setWpOrigin(seed.wpOrigin);
+          if (seed.embedded) setEmbedded(true);
+          if (seed.filePath) {
+            setFilePath(seed.filePath);
+            return;
+          }
+        }
       } catch {
         /* best-effort seed */
       }
+      // A Resource keeps its image as `configJson.filePath` (0.3). The page's
+      // own remembered path is per view, so a view that has none (a new
+      // window, the browser) opens the Resource's image from there.
+      if (!folderMode) return;
+      try {
+        const config = await ctx.sdk.resource?.getConfig<{ filePath?: unknown }>(rawId);
+        const saved = config?.filePath;
+        if (typeof saved === "string" && saved && !isOutsideFolder(saved)) setFilePath(saved);
+      } catch {
+        /* no saved image: the page shows its start screen */
+      }
     })();
-  }, [filePathHydrated, filePath, ctx, setFilePath, setWpOrigin]);
+  }, [filePathHydrated, filePath, ctx, setFilePath, setWpOrigin, folderMode]);
 
   // ── Tool state ────────────────────────────────────────────────
 
@@ -1106,12 +1146,29 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
     openImage(path);
   }, [adapter, editor, openImage, setFilePath, setSelectionState, setActiveTool]);
 
+  // Bring a file chosen in the page (file input or a page drop) into the
+  // Resource's folder. Used where the system picker or a desktop drop is not
+  // available, such as the page opened in a web browser.
+  const importChosenFile = useCallback(async (file: File) => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const imported = await adapter.importImage({ name: file.name, data: bytesToBase64(bytes) });
+    await openFolderImage(imported.path);
+  }, [adapter, openFolderImage]);
+
   const handleOpenDialog = useCallback(() => {
     setSaveNotice(null);
     if (folderMode) {
       void (async () => {
         try {
-          const imported = await adapter.pickImage({});
+          let imported: ImportedImage | null;
+          try {
+            imported = await adapter.pickImage({});
+          } catch (err) {
+            if (!isPickerUnavailable(err)) throw err;
+            const file = await chooseFileInPage(".rpimg,image/png,image/jpeg,image/gif,image/webp,image/bmp,image/tiff,image/x-icon");
+            if (file) await importChosenFile(file);
+            return;
+          }
           if (imported) await openFolderImage(imported.path);
         } catch (err) {
           console.error("[image-editor] Could not bring the image in:", err);
@@ -1156,7 +1213,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
     });
     document.body.appendChild(input);
     input.click();
-  }, [openImage, editor, setFilePath, setSelectionState, setActiveTool, queueSourcePersist, folderMode, adapter, openFolderImage]);
+  }, [openImage, editor, setFilePath, setSelectionState, setActiveTool, queueSourcePersist, folderMode, adapter, openFolderImage, importChosenFile]);
 
   const [closeConfirmTarget, setCloseConfirmTarget] =
     useState<CloseConfirmTarget | null>(null);
@@ -1490,6 +1547,28 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
     });
     return () => off?.();
   }, [openImage, isTabActive, ctx, folderMode, adapter, openFolderImage]);
+
+  useEffect(() => {
+    if (!isTabActive || !folderMode || ctx.sdk.drops) return;
+    const over = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+    };
+    const drop = (e: DragEvent) => {
+      const file = Array.from(e.dataTransfer?.files ?? []).find((f) => isImageFile(f.name) || /\.rpimg$/i.test(f.name));
+      if (!file) return;
+      e.preventDefault();
+      void importChosenFile(file).catch((err) => {
+        console.error("[image-editor] Could not bring the image in:", err);
+        setSaveNotice(`Could not bring the image in: ${errorText(err)}`);
+      });
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
+    };
+  }, [isTabActive, folderMode, ctx, importChosenFile]);
 
   // ── Wheel handler (zoom + pan) ────────────────────────────────
 
