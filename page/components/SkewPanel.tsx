@@ -57,19 +57,19 @@ export function SkewPanel({ onApply, onCancel, onPreview }: SkewPanelProps) {
 
       <div className="comp-image-editor-skew__buttons flex gap-2 mt-1">
         <button
-          className="comp-image-editor-skew__btn comp-image-editor-skew__btn--reset flex-1 text-sm px-3 py-1.5 rounded bg-foreground/10 hover:bg-foreground/15"
+          className="comp-image-editor-skew__btn comp-image-editor-skew__btn--reset flex-1 text-sm px-3 py-1.5 rounded hover:bg-foreground/10"
           onClick={handleReset}
         >
           Reset
         </button>
         <button
-          className="comp-image-editor-skew__btn comp-image-editor-skew__btn--cancel flex-1 text-sm px-3 py-1.5 rounded bg-foreground/10 hover:bg-foreground/15"
+          className="comp-image-editor-skew__btn comp-image-editor-skew__btn--cancel flex-1 text-sm px-3 py-1.5 rounded border border-border hover:bg-foreground/10"
           onClick={onCancel}
         >
           Cancel
         </button>
         <button
-          className="comp-image-editor-skew__btn comp-image-editor-skew__btn--apply flex-1 text-sm px-3 py-1.5 rounded bg-blue-500 text-white hover:bg-blue-600"
+          className="comp-image-editor-skew__btn comp-image-editor-skew__btn--apply flex-1 text-sm px-3 py-1.5 rounded bg-primary text-primary-foreground hover:bg-primary/90"
           onClick={() => onApply(shearX / 100, shearY / 100)}
         >
           Apply

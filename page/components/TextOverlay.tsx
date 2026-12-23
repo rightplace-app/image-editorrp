@@ -166,16 +166,16 @@ export function TextOverlay({
       </div>
       <div className="comp-image-editor-text-overlay__actions flex gap-1 mt-1">
         <button
+          onClick={onCancel}
+          className="comp-image-editor-text-overlay__btn comp-image-editor-text-overlay__btn--cancel text-[10px] px-2 py-0.5 rounded border border-border bg-background hover:bg-foreground/10"
+        >
+          Cancel
+        </button>
+        <button
           onClick={onCommit}
           className="comp-image-editor-text-overlay__btn comp-image-editor-text-overlay__btn--commit text-[10px] px-2 py-0.5 rounded bg-primary text-primary-foreground hover:opacity-90"
         >
           Done
-        </button>
-        <button
-          onClick={onCancel}
-          className="comp-image-editor-text-overlay__btn comp-image-editor-text-overlay__btn--cancel text-[10px] px-2 py-0.5 rounded bg-foreground/10 hover:bg-foreground/15"
-        >
-          Cancel
         </button>
       </div>
     </div>
