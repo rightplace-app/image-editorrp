@@ -3499,22 +3499,22 @@
   "skills": [
     {
       "id": "apply-filter",
-      "title": "Apply a Filter",
-      "description": "Apply a colour / tone adjustment (brightness, contrast, saturation, levels, curves, hue rotation, blur, sharpen) to an image and persist the filtered bytes.",
+      "title": "Adjust a picture's brightness, colour or sharpness",
+      "description": "Changes the tone of a photo: contrast, saturation, hue, blur, sharpen. Use for \"make this photo brighter\", \"boost the contrast\", \"tone down the colours\", \"sharpen this screenshot\".",
       "path": "skills/apply-filter.md",
       "requires": []
     },
     {
       "id": "crop-image",
-      "title": "Crop an Image",
-      "description": "Trim an image to a rectangular region of interest, write the cropped bytes back to disk, and notify other panels that the resource content has changed.",
+      "title": "Crop a picture",
+      "description": "Cuts an image down to the area you want to keep. Use for \"crop this photo\", \"trim the black borders off this screenshot\", \"keep only the middle part of the picture\".",
       "path": "skills/crop-image.md",
       "requires": []
     },
     {
       "id": "export-image",
-      "title": "Export an Image",
-      "description": "Render the current layered project to a flat raster format (PNG / JPG / WEBP / AVIF) and write the bytes to a user-confirmed path.",
+      "title": "Save a picture as PNG, JPG or WebP",
+      "description": "Exports an edited image as a flat copy in another file format, also AVIF. Use for \"export this as PNG\", \"save a JPG copy\", \"convert this picture to WebP\".",
       "path": "skills/export-image.md",
       "requires": [
         {
@@ -3524,29 +3524,29 @@
     },
     {
       "id": "resize-image",
-      "title": "Resize an Image",
-      "description": "Scale an image to new dimensions (width / height in pixels) and persist the resized bytes back to disk via the host file commands.",
+      "title": "Make a picture smaller or bigger",
+      "description": "Scales an image to a new width and height in pixels. Use for \"resize this to 800x600\", \"shrink this photo so I can email it\", \"make a 256 pixel icon from this picture\".",
       "path": "skills/resize-image.md",
       "requires": []
     },
     {
       "id": "add-watermark",
-      "title": "Add a Watermark",
-      "description": "Overlay a semi-transparent watermark (logo, badge, or diagonal pattern) onto an image using drawing primitives with alpha colours.",
+      "title": "Put a watermark on a picture",
+      "description": "Stamps see-through text or a diagonal pattern over an image, such as a name or DRAFT. Use for \"watermark this photo\", \"mark this image as draft\", \"stamp my company name across the picture\".",
       "path": "skills/add-watermark.md",
       "requires": []
     },
     {
       "id": "redact-image",
-      "title": "Redact an Image",
-      "description": "Cover sensitive regions of an image with solid fills, pixelation, or blur to prevent information disclosure.",
+      "title": "Hide private details in a picture",
+      "description": "Blurs, pixelates or blacks out parts of an image before you share it. Use for \"blur the face\", \"black out the email address in this screenshot\", \"hide the licence plate\".",
       "path": "skills/redact-image.md",
       "requires": []
     },
     {
       "id": "blog-thumbnail",
-      "title": "Create a Blog Thumbnail",
-      "description": "Turn any photo into a blog/social thumbnail with proper aspect ratio, sizing, title text, and author credit.",
+      "title": "Make a thumbnail for a blog post",
+      "description": "Turns a photo into a titled cover picture sized for a blog or social network. Use for \"make a thumbnail for my post\", \"create a YouTube cover with this title\", \"turn this photo into a social share image\".",
       "path": "skills/blog-thumbnail.md",
       "requires": [
         {
