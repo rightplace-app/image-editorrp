@@ -1,0 +1,29 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Blur out the license plate in this photo",
+    "Black out the email address on the screenshot",
+    "Can you hide the faces in this picture?",
+    "My screenshot shows private details and I have to share it",
+    "redact sensitive info",
+    "Pixelate the account number in the image",
+    "Nobody should be able to read the password visible in this capture",
+    "Cover personal data with solid boxes so it cannot be recovered",
+    "black out the account number on this bank screenshot",
+    "blur the licence plate",
+    "hide my kids' faces before I post it",
+    "there's a customer's email showing in the corner, cover it",
+    "pixelate the guy in the background who didn't agree to be photographed",
+    "censor this",
+    "I need to send this bug report but my home address is visible",
+    "cover the salaries column in the picture so interns cannot read it",
+    "I'm about to post this boarding pass pic online, hide the barcode and my name",
+    "Someone's home address is readable in the screenshot, block it before I send it to support",
+    "The kids in the background shouldn't be recognisable on our public page",
+    "My bank balance is showing in the capture, black it out",
+    "Mosaic over the number plate on the car in my for-sale photo",
+    "The demo screenshot shows a real customer's email, smear it beyond reading",
+    "Cover the API key visible in this terminal picture before the bug report goes out",
+    "GDPR panic: the group shot includes a woman who didn't consent, obscure just her face"
+  ]
+}

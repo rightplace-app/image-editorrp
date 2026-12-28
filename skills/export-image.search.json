@@ -1,0 +1,29 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Export this picture as a PNG",
+    "Save a JPG copy of my design",
+    "Can I get this image as a WebP file?",
+    "My layered editing project will not upload, I need a normal flat file",
+    "convert to AVIF",
+    "Flatten the artwork and output it in a different format",
+    "I need a finished deliverable file separate from the working project",
+    "Choose the JPEG quality and write the flattened photo beside the original",
+    "save this as a png",
+    "I need a jpeg copy to email my grandma",
+    "export my layered project to webp",
+    "give me a flat file I can upload, not the editing project",
+    "can you turn it into avif for the website",
+    "convert logo to png and keep the see-through background",
+    "The printer guy says he can't open the project file, send him a normal picture",
+    "export jpg quality 92",
+    "I've finished layering the banner, now give the printer a plain file they can actually open",
+    "The client doesn't have our editor, hand me a JPEG of the finished thing",
+    "Turn my .rpimg work into a PNG that keeps the see-through background",
+    "Website dev wants WEBP, same picture, same size, separate copy",
+    "Flatten this design into one picture but leave my editable original alone",
+    "Email bounced because they can't read project files, make a normal one",
+    "I need that newfangled AVIF format for the gallery page, from the composition I made",
+    "Ship it: medium-quality JPEG beside the source, don't clobber anything"
+  ]
+}

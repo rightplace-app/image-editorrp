@@ -1,0 +1,29 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Crop this image",
+    "Trim the edges off my picture",
+    "Can you cut the photo down to just the face area?",
+    "There are ugly black bars around my screenshot, get rid of them",
+    "crop the screenshot",
+    "Keep only this rectangle of the graphic and discard the rest",
+    "I want just the middle part of the picture, nothing around it",
+    "Cut away the background clutter but save it as a new copy",
+    "crop this",
+    "cut off the black bars at the top and bottom",
+    "I only want the dog, get rid of the rest around him",
+    "trim the edges of my screenshot, the browser toolbar is showing",
+    "can you chop it to a square around my face",
+    "There is a stranger's elbow on the left side, cut that strip off",
+    "keep just the chart area",
+    "crob the image to the upper half",
+    "There's a stranger's elbow sticking into the left side of my photo, cut that edge off",
+    "The screenshot includes my whole taskbar and browser tabs, keep only the chart",
+    "Those black bars above and below the movie still have got to go",
+    "Keep just the dog, everything around him is clutter",
+    "The scan has a fat white margin, trim it so only the letter remains",
+    "I want a tight close-up of the signature from this photographed page, throw away the rest",
+    "Chop off the bottom strip where the camera printed the date",
+    "Make it a square around her face for my avatar, losing the sides, not squishing"
+  ]
+}

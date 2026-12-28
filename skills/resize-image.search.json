@@ -1,0 +1,29 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Resize this image to 800 by 600",
+    "Make the picture smaller",
+    "Can you scale this photo down for the web?",
+    "My screenshot is too big to attach to an email",
+    "change image dimensions",
+    "Shrink the graphic to a 256 pixel icon",
+    "I need this photo exactly 1920 wide",
+    "Change the width but keep the proportions so nothing stretches",
+    "make this 800 by 600",
+    "the file is too big to email, shrink the picture",
+    "resize to 256x256 for an icon",
+    "can you make it half the size",
+    "I need all 1920 wide for the projector",
+    "smaller pls",
+    "The website rejects anything over 1200 pixels across, help me out",
+    "scale it up a bit, it's tiny on my slides",
+    "The job portal says max 800 by 600, my photo is way bigger",
+    "My mail program refuses the screenshot as too heavy, shrink its pixels so it fits",
+    "I need a 256 square version of this logo for an app icon, whole logo included",
+    "Make it half as wide and keep the proportions, nothing cut off",
+    "The 6000-pixel camera original is choking my website, scale it down for web",
+    "Blow up this tiny avatar to 1920 across, even if it gets a bit soft",
+    "The TV slideshow wants 1920x1080 exactly, pad with bars rather than chopping anything",
+    "Every listing image must be 1280 wide, this one isn't"
+  ]
+}
