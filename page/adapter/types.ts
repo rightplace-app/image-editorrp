@@ -23,29 +23,16 @@ export interface ImageEditorDataSource {
   saveImageWithDialog(args: { defaultFileName?: string; defaultDirectory?: string; filters?: Array<{ name: string; extensions: string[] }>; data: number[] }): Promise<{ path: string; name?: string } | null>;
   /** Tell other windows this resource's content changed so they refetch. */
   announceContentChanged(args: { resourceId: string }): Promise<void>;
-  /** Stage one bounded part of an immutable rendered image snapshot. */
-  stageRenderedImageChunk(args: {
-    operationId: string;
-    fileName: string;
-    byteLength: number;
-    contentDigest: string;
-    offset: number;
-    dataBase64: string;
-  }): Promise<{
-    artifactId: string;
-    bytesWritten: number;
-    complete: boolean;
-    artifact?: { artifactId: string; operationId: string; fileName: string; byteLength: number; contentDigest: string };
-  }>;
+  /** Read an image of a WordPress site's media library, through the site's own Applet, as base64. */
+  readSiteImage(args: { resourceId: string; sourceUrl: string; name: string }): Promise<string>;
   /** Replace a WordPress media attachment with a new file. */
   replaceMedia(args: {
-    resourceId: string;
+    /** The site. Not `resourceId`: in a page's call that is the Resource the call runs on. */
+    hostUuid: string;
     attachmentId: number;
+    /** The file name; its extension says the type. */
     filePath: string;
-    artifactId?: string;
-    dataBase64?: string;
-    operationId?: string;
-    contentDigest?: string;
+    dataBase64: string;
   }): Promise<unknown>;
   /** Trigger a WordPress content-sync for a specific origin table. */
   syncContent(args: {

@@ -38,18 +38,6 @@ export interface WpOrigin {
   attachmentId: number;
 }
 export const wpOriginAtom = atom<WpOrigin | null>(null);
-export interface PendingWpPublish {
-  operationId: string;
-  renderedRevision: number;
-  targetPath: string;
-  fileName?: string;
-  byteLength?: number;
-  resourceId: string;
-  attachmentId: number;
-  contentDigest?: string;
-  artifactId?: string;
-}
-export const pendingWpPublishAtom = atom<PendingWpPublish | null>(null);
 
 /** Per-resource active tool — replaces the cross-instance global atom of
  *  the same shape in `stores/imageEditorAtoms.ts`. The global atom is

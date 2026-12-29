@@ -109,14 +109,15 @@ fn replays_every_recorded_typescript_case() {
         }
     }
     // The kept cases still cover the unchanged methods.
-    for verb in ["health", "replaceMedia", "stageRenderedImageChunk", "syncContent"] {
+    for verb in ["health", "syncContent"] {
         assert!(verbs.contains(verb), "{verb}");
     }
     assert!(manifest()["portable"].get("commands").is_none(), "no command of the app is declared");
 }
 
-/// Verbs whose recorded cases describe the former `core.invoke` path.
+/// Verbs whose recorded cases describe the former `core.invoke` path, or the former staged publication.
 const MOVED: &[&str] = &[
+    "replaceMedia", "stageRenderedImageChunk",
     "openImage", "saveImage", "announceContentChanged", "getResourceContext", "restoreOriginal", "rotate", "flipHorizontal",
     "flipVertical", "crop", "resize", "skew", "sharpen", "blur", "noiseReduction", "grayscale", "sepia", "invert", "grain",
     "vignette", "fade", "pixelateRegion", "blurRegion",
@@ -132,44 +133,6 @@ fn health_matches_the_documented_shape() {
     assert!(out["serverTs"].is_i64());
     let anon = health(&Ctx::default(), json!({})).unwrap();
     assert_eq!(anon["appletId"], APPLET_ID);
-}
-
-#[test]
-fn staging_walks_a_large_image_in_768_kib_chunks() {
-    // 1 600 000 bytes: begin at 0, three appends (786 432 + 786 432 + 27 136), commit.
-    let data = vec![7u8; 1_600_000];
-    let seen: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
-    let seen_in = seen.clone();
-    set_op_handler(move |op, params| {
-        seen_in.borrow_mut().push((op.to_owned(), params.clone()));
-        Ok(match op {
-            "files.beginArtifact" => json!({ "artifactId": "A1", "writeSessionId": "W1", "bytesWritten": 0 }),
-            "files.appendArtifact" => json!({ "bytesWritten": params["offset"].as_u64().unwrap() + support::decode_bounded_base64(params["dataBase64"].as_str().unwrap()).unwrap().len() as u64 }),
-            _ => json!({ "artifactId": "A1" }),
-        })
-    });
-    publish::stage_bytes_for_test(&ctx(), "op", "a.png", &data).unwrap();
-    let calls = seen.borrow();
-    let ops: Vec<&str> = calls.iter().map(|(o, _)| o.as_str()).collect();
-    assert_eq!(ops, ["files.beginArtifact", "files.appendArtifact", "files.appendArtifact", "files.appendArtifact", "files.commitArtifact"]);
-    let offsets: Vec<u64> = calls.iter().filter(|(o, _)| o == "files.appendArtifact").map(|(_, p)| p["offset"].as_u64().unwrap()).collect();
-    assert_eq!(offsets, [0, 786_432, 1_572_864]);
-    assert_eq!(calls[0].1["contentDigest"], support::sha256_hex(&data));
-    assert_eq!(calls[0].1["byteLength"], 1_600_000);
-}
-
-#[test]
-fn helpers_agree_with_node() {
-    use support::*;
-    assert_eq!(base64_encode(b"hello"), "aGVsbG8=");
-    assert_eq!(decode_bounded_base64("aGVsbG8=").unwrap(), b"hello");
-    assert_eq!(decode_bounded_base64("").unwrap(), b"");
-    assert!(decode_bounded_base64("aGVsbG8").is_err());
-    assert_eq!(decode_bounded_base64("aGVsbG9=").unwrap_err().message, "Image publication bytes are not canonical base64");
-    assert_eq!(decode_bounded_base64("a$Vs").unwrap_err().message, "Image publication bytes are not valid bounded base64");
-    assert_eq!(sha256_hex(b"hello"), "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
-    assert_eq!(node_basename("/img/a.png"), "a.png");
-    assert_eq!(node_basename("/img/"), "img");
 }
 
 // ── 0.3: the Resource's folder and the engine in this module ─────────────
@@ -449,4 +412,36 @@ fn save_and_import_take_base64_text_too() {
     let out = rp_applet_guest::call_bytes(&ctx(), json!({ "name": "b.png", "data": "BAU=" }), "data", import_image).unwrap();
     assert_eq!(out["path"], "b.png");
     assert_eq!(world.borrow().files["b.png"], [4, 5]);
+}
+
+#[test]
+fn helpers_agree_with_node() {
+    use support::*;
+    assert_eq!(base64_encode(b"hello"), "aGVsbG8=");
+    assert_eq!(node_basename("/img/a.png"), "a.png");
+    assert_eq!(node_basename("/img/"), "img");
+}
+
+#[test]
+fn an_image_of_a_site_is_read_through_its_applet() {
+    let file = json!({ "hostUuid": "R1", "sourceUrl": "http://shop.local/a.png", "name": "a.png", "operationId": "op", "offset": 0 });
+    let seen: Rc<RefCell<Vec<Value>>> = Rc::default();
+    let seen_in = seen.clone();
+    set_op_handler(move |op, params| {
+        seen_in.borrow_mut().push(json!({ "op": op, "params": params }));
+        Ok(if op == "resources.listByType" { json!([{ "id": "R1" }]) } else { json!({ "base64": "QQ==", "nextOffset": 1, "done": true }) })
+    });
+    assert_eq!(read_site_image(&ctx(), file.clone()).unwrap()["base64"], "QQ==");
+    assert_eq!(seen.borrow()[1], json!({ "op": "methods.invoke", "params": { "name": "@wiredwp.com/wp-core.readMediaFile", "params": { "resourceId": "R1", "sourceUrl": "http://shop.local/a.png", "name": "a.png", "operationId": "op", "offset": 0 } } }));
+    let mut other = file;
+    other["hostUuid"] = json!("R2");
+    assert!(read_site_image(&ctx(), other).unwrap_err().message.contains("not available"));
+    let edited = |site: &str, data: &str| json!({ "hostUuid": site, "resourceId": "tool:editor", "attachmentId": 7, "filePath": "x/a.png", "dataBase64": data, "operationId": "op" });
+    seen.borrow_mut().clear();
+    replace_media(&ctx(), edited("R1", "QQ==")).unwrap();
+    assert_eq!(seen.borrow()[1], json!({ "op": "methods.invoke", "params": { "name": "@wiredwp.com/wp-core.replaceMediaBytes",
+        "params": { "resourceId": "R1", "attachmentId": 7, "fileName": "a.png", "data": "QQ==", "operationId": "op" } } }));
+    assert!(replace_media(&ctx(), edited("R2", "QQ==")).unwrap_err().message.contains("not available"));
+    assert!(replace_media(&ctx(), edited("R1", "")).unwrap_err().message.contains("empty"));
+    assert!(replace_media(&ctx(), edited("R1", &"A".repeat(16 << 20))).unwrap_err().message.contains("over 12 MB"));
 }

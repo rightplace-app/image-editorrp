@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "runtime": "portable",
   "id": "@rightplace/image-editor",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "name": "Image Editor",
   "author": "RightPlace Team",
   "icon": "Image",
@@ -23,6 +23,7 @@
     "wordpress:write",
     "wordpress:sync",
     "resources:read",
+    "resources:write",
     "native:capabilities",
     "methods:invoke",
     "fs:local:read",
@@ -81,6 +82,16 @@
     {
       "id": "backup",
       "label": "Backup"
+    }
+  ],
+  "uses": [
+    {
+      "applet": "@wiredwp.com/wp-core",
+      "methods": [
+        "readMediaFile",
+        "replaceMediaBytes",
+        "wpContentSync"
+      ]
     }
   ],
   "methods": [
@@ -479,28 +490,28 @@
       "category": "wordpress",
       "permission": "image_editor:publish",
       "defaultEnabled": false,
-      "description": "Replace a WordPress media attachment with a new file (publish edited image).",
+      "description": "Put the edited image (base64) in place of a WordPress media library file; its id and address stay.",
       "handler": "backend",
       "scope": "global",
       "paramsSchema": {
         "type": "object",
         "properties": {
           "resourceId": {
-            "type": "string"
+            "type": "string",
+            "description": "The WordPress site (or hostUuid)."
+          },
+          "hostUuid": {
+            "type": "string",
+            "description": "The WordPress site, as the editor’s page names it."
           },
           "attachmentId": {
             "type": "number"
           },
           "filePath": {
-            "type": "string"
-          },
-          "artifactId": {
-            "type": "string"
+            "type": "string",
+            "description": "The image's file name; its extension says the type."
           },
           "dataBase64": {
-            "type": "string"
-          },
-          "contentDigest": {
             "type": "string"
           },
           "operationId": {
@@ -508,9 +519,9 @@
           }
         },
         "required": [
-          "resourceId",
           "attachmentId",
-          "filePath"
+          "filePath",
+          "dataBase64"
         ],
         "additionalProperties": false
       },
@@ -520,76 +531,9 @@
       "tags": [
         "kind:action",
         "safety:write"
-      ]
-    },
-    {
-      "name": "@rightplace/image-editor.stageRenderedImageChunk",
-      "category": "files",
-      "permission": "image_editor:publish",
-      "defaultEnabled": true,
-      "description": "Stage one bounded chunk of the rendered image for WordPress publication.",
-      "handler": "backend",
-      "scope": "global",
-      "paramsSchema": {
-        "type": "object",
-        "properties": {
-          "operationId": {
-            "type": "string"
-          },
-          "fileName": {
-            "type": "string"
-          },
-          "byteLength": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "contentDigest": {
-            "type": "string"
-          },
-          "offset": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "dataBase64": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "operationId",
-          "fileName",
-          "byteLength",
-          "contentDigest",
-          "offset",
-          "dataBase64"
-        ],
-        "additionalProperties": false
-      },
-      "returnsSchema": {
-        "type": "object",
-        "properties": {
-          "artifactId": {
-            "type": "string"
-          },
-          "bytesWritten": {
-            "type": "integer"
-          },
-          "complete": {
-            "type": "boolean"
-          },
-          "artifact": {
-            "type": "object"
-          }
-        },
-        "required": [
-          "artifactId",
-          "bytesWritten",
-          "complete"
-        ]
-      },
-      "tags": [
-        "kind:action",
-        "safety:write"
-      ]
+      ],
+      "maxParamsBytes": 16777216,
+      "timeoutMs": 600000
     },
     {
       "name": "@rightplace/image-editor.syncContent",
@@ -623,6 +567,63 @@
         "kind:action",
         "safety:write"
       ]
+    },
+    {
+      "name": "@rightplace/image-editor.readSiteImage",
+      "category": "wordpress",
+      "permission": "image_editor:read",
+      "defaultEnabled": true,
+      "description": "Read an image of a WordPress site's media library, one part per call, as base64.",
+      "handler": "backend",
+      "scope": "global",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "hostUuid": {
+            "type": "string"
+          },
+          "sourceUrl": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "operationId": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "hostUuid",
+          "sourceUrl",
+          "name",
+          "operationId",
+          "offset"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "base64": {
+            "type": "string"
+          },
+          "nextOffset": {
+            "type": "number"
+          },
+          "done": {
+            "type": "boolean"
+          }
+        }
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ],
+      "maxResultBytes": 16777216
     },
     {
       "name": "@rightplace/image-editor.rotate",

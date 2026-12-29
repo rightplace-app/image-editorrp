@@ -4,7 +4,6 @@
 
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 pub type R = Result<Value, MethodError>;
 
@@ -126,59 +125,3 @@ pub fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-fn sextet(c: u8) -> Option<u32> {
-    match c {
-        b'A'..=b'Z' => Some(u32::from(c - b'A')),
-        b'a'..=b'z' => Some(u32::from(c - b'a') + 26),
-        b'0'..=b'9' => Some(u32::from(c - b'0') + 52),
-        b'+' => Some(62),
-        b'/' => Some(63),
-        _ => None,
-    }
-}
-
-/// `decodeBase64` of `host-ops.ts`: bounded, strictly padded, canonical.
-pub fn decode_bounded_base64(value: &str) -> Result<Vec<u8>, MethodError> {
-    let bad = || MethodError::new("Image publication bytes are not valid bounded base64");
-    if value.chars().map(char::len_utf16).sum::<usize>() > 16 * 1024 * 1024 {
-        return Err(bad());
-    }
-    // /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
-    let raw = value.as_bytes();
-    let (body, pad) = if raw.ends_with(b"==") {
-        (&raw[..raw.len() - 2], 2)
-    } else if raw.ends_with(b"=") {
-        (&raw[..raw.len() - 1], 1)
-    } else {
-        (raw, 0)
-    };
-    let valid_tail = match pad {
-        0 => body.len() % 4 == 0,
-        2 => body.len() % 4 == 2,
-        _ => body.len() % 4 == 3,
-    };
-    if !valid_tail || body.iter().any(|c| sextet(*c).is_none()) {
-        return Err(bad());
-    }
-    let mut out = Vec::with_capacity(body.len() / 4 * 3 + 2);
-    let (mut acc, mut bits) = (0u32, 0u32);
-    for c in body {
-        acc = (acc << 6) | sextet(*c).unwrap_or(0);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((acc >> bits) as u8);
-            acc &= (1 << bits) - 1;
-        }
-    }
-    // `Buffer.from(value, "base64").toString("base64") !== value`: leftover bits must be zero.
-    if acc != 0 {
-        return Err(MethodError::new("Image publication bytes are not canonical base64"));
-    }
-    Ok(out)
-}
-
-/// Lowercase hex SHA-256 of bytes.
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
-}

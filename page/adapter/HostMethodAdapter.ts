@@ -7,21 +7,22 @@ import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import { createHostMethodAdapter } from "@rightplace/applet-sdk/v2";
 
 import type { ImageEditorDataSource, ImportedImage } from "./types.js";
+import { readSiteImage } from "./siteImage.js";
 
 export function buildAdapter(ctx: AppletCtx): ImageEditorDataSource {
-  const verbs = createHostMethodAdapter<Omit<ImageEditorDataSource, "importDrop">>(ctx, {
+  const verbs = createHostMethodAdapter<Omit<ImageEditorDataSource, "importDrop" | "readSiteImage">>(ctx, {
     openImage: "@rightplace/image-editor.openImage",
     saveImage: "@rightplace/image-editor.saveImage",
     saveImageWithDialog: "@rightplace/image-editor.saveImageWithDialog",
     importImage: "@rightplace/image-editor.importImage",
     pickImage: "@rightplace/image-editor.pickImage",
     announceContentChanged: "@rightplace/image-editor.announceContentChanged",
-    stageRenderedImageChunk: "@rightplace/image-editor.stageRenderedImageChunk",
     replaceMedia: "@rightplace/image-editor.replaceMedia",
     syncContent: "@rightplace/image-editor.syncContent",
   });
   return {
     ...verbs,
+    readSiteImage: (args) => readSiteImage(ctx, args),
     // The drop receipt travels as a file source so the backend may claim it.
     importDrop: (args) =>
       ctx.methods["@rightplace/image-editor.importDrop"](args, {
@@ -44,7 +45,7 @@ export class HostMethodAdapter implements ImageEditorDataSource {
   pickImage(a: Record<string, never>) { return this.d.pickImage(a); }
   saveImageWithDialog(a: Parameters<ImageEditorDataSource["saveImageWithDialog"]>[0]) { return this.d.saveImageWithDialog(a); }
   announceContentChanged(a: { resourceId: string }) { return this.d.announceContentChanged(a); }
-  stageRenderedImageChunk(a: Parameters<ImageEditorDataSource["stageRenderedImageChunk"]>[0]) { return this.d.stageRenderedImageChunk(a); }
+  readSiteImage(a: Parameters<ImageEditorDataSource["readSiteImage"]>[0]) { return this.d.readSiteImage(a); }
   replaceMedia(a: Parameters<ImageEditorDataSource["replaceMedia"]>[0]) { return this.d.replaceMedia(a); }
   syncContent(a: { hostUuid: string; originTable: string; fields?: unknown }) { return this.d.syncContent(a); }
 }

@@ -66,7 +66,6 @@ import ImageEditorPanel from "../components/ImageEditorPanel.js";
 import {
   viewportAtom,
   wpOriginAtom,
-  pendingWpPublishAtom,
   activeToolAtom,
   drawSubToolAtom,
   annotateSubToolAtom,
@@ -116,7 +115,6 @@ import {
 import type { BlendMode, TextLayerData } from "../lib/layerStack.js";
 import { RulersOverlay } from "../components/RulersOverlay";
 
-const IMAGE_ARTIFACT_CHUNK_BYTES = 1024 * 1024;
 
 function encodeBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -399,6 +397,7 @@ type CropDragInfo =
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import type { ImageEditorDataSource } from "../adapter/index.js";
 import type { ImportedImage } from "../adapter/types.js";
+import { siteImageOf, type SiteImageOrigin } from "../adapter/siteImage.js";
 
 interface ImageEditorPageProps {
   ctx: AppletCtx;
@@ -486,8 +485,6 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
   // Pattern C — per-resource snapshot atom. Cascade-deletes with the resource.
   const wpOrigin = docState.useAtomValue(wpOriginAtom);
   const setWpOrigin = docState.useSetAtom(wpOriginAtom);
-  const pendingWpPublish = docState.useAtomValue(pendingWpPublishAtom);
-  const setPendingWpPublish = docState.useSetAtom(pendingWpPublishAtom);
 
   // Embedded mode — set by openers that host the editor inside their own
   // chrome (e.g. WP media's content overlay). Hides the editor's own
@@ -503,6 +500,8 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
   // (a094205b5); without it a fresh tool-session has null filePath and never
   // loads the image.
   const seedLoadedRef = useRef(false);
+  /** Set below, once opening an image is defined. */
+  const openSiteImageRef = useRef<(image: SiteImageOrigin) => Promise<void>>(async () => {});
   const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const sourceQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const queueSourcePersist = useCallback((source: PersistedImageSource) => {
@@ -531,6 +530,11 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
         type Seed = { filePath?: string; wpOrigin?: { resourceId: string; attachmentId: number }; embedded?: boolean };
         const workspaces = (ctx.sdk as unknown as { workspaces?: { takeSeed?(): Promise<unknown> } }).workspaces;
         const seed = workspaces?.takeSeed ? ((await workspaces.takeSeed()) as Seed | null | undefined) : null;
+        const image = siteImageOf(seed);
+        if (image) {
+          await openSiteImageRef.current(image);
+          return;
+        }
         if (seed && typeof seed === "object") {
           if (seed.wpOrigin) setWpOrigin(seed.wpOrigin);
           if (seed.embedded) setEmbedded(true);
@@ -933,6 +937,20 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
     [sessionId, setSelectionState],
   );
 
+  // An image of a WordPress site: read through the site's Applet; Save puts it back there.
+  openSiteImageRef.current = async ({ resourceId, attachmentId, sourceUrl, name }) => {
+    updateTabMeta(tabPath, { title: name });
+    setSaveNotice(`Opening ${name}…`);
+    try {
+      const data = await adapter.readSiteImage({ resourceId, sourceUrl, name });
+      setWpOrigin({ resourceId, attachmentId });
+      openImage(name, data);
+    } catch (error) {
+      console.error("[image-editor] Could not read the site's image:", error);
+      setSaveNotice(`${name} could not be opened: ${errorText(error)}`);
+    }
+  };
+
   useEffect(() => {
     if (!filePath) return;
     const initialName = pathBasename(filePath, "Image Editor");
@@ -1256,35 +1274,9 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
       suggestedName?: string,
       dialogFilters?: Array<{ name: string; extensions: string[] }>,
     ): Promise<boolean> => {
+      // Save As exports a copy; only Save goes back to the site.
+      const site = suggestedName === undefined ? wpOrigin : null;
       const renderedRevision = editor.historyIndex;
-      let publishOperationId: string | undefined;
-      if (wpOrigin) {
-        if (pendingWpPublish) {
-          if (pendingWpPublish.resourceId !== wpOrigin.resourceId
-            || pendingWpPublish.attachmentId !== wpOrigin.attachmentId
-            || pendingWpPublish.targetPath !== targetPath
-            || pendingWpPublish.renderedRevision !== renderedRevision) {
-            console.warn("[image-editor] An earlier WordPress publication is unresolved; keeping its snapshot and operation.");
-            return false;
-          }
-          publishOperationId = pendingWpPublish.operationId;
-        } else {
-          publishOperationId = ctx.uuid();
-          setPendingWpPublish({
-            operationId: publishOperationId,
-            renderedRevision,
-            targetPath,
-            resourceId: wpOrigin.resourceId,
-            attachmentId: wpOrigin.attachmentId,
-          });
-          try {
-            await docState.flush();
-          } catch (error) {
-            console.error("[image-editor] Could not persist the WordPress publication identity:", error);
-            return false;
-          }
-        }
-      }
       const ext = targetPath.split(".").pop()?.toLowerCase();
 
       let bytes: Uint8Array;
@@ -1300,108 +1292,27 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
         bytes = new Uint8Array(await blob.arrayBuffer());
       }
 
-      let publicationArtifactId: string | undefined;
-      let publicationDigest: string | undefined;
-      if (wpOrigin && publishOperationId) {
-        const digestBytes = await crypto.subtle.digest("SHA-256", bytes);
-        const contentDigest = Array.from(new Uint8Array(digestBytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
-        publicationDigest = contentDigest;
-        const fileName = pathBasename(targetPath, "edited-image");
-        if (pendingWpPublish?.contentDigest && pendingWpPublish.contentDigest !== contentDigest) {
-          console.warn("[image-editor] The rendered image changed while a previous WordPress publication is unresolved.");
-          return false;
-        }
-        if (pendingWpPublish?.byteLength !== undefined && pendingWpPublish.byteLength !== bytes.byteLength) {
-          console.warn("[image-editor] The rendered image length changed while a previous WordPress publication is unresolved.");
-          return false;
-        }
-        setPendingWpPublish({
-          operationId: publishOperationId,
-          renderedRevision,
-          targetPath,
-          fileName,
-          byteLength: bytes.byteLength,
-          resourceId: wpOrigin.resourceId,
-          attachmentId: wpOrigin.attachmentId,
-          contentDigest,
-          artifactId: pendingWpPublish?.artifactId,
-        });
-        try {
-          await docState.flush();
-        } catch (error) {
-          console.error("[image-editor] Could not persist the WordPress publication snapshot:", error);
-          return false;
-        }
-
-        if (pendingWpPublish?.artifactId) {
-          publicationArtifactId = pendingWpPublish.artifactId;
-        } else {
-          let offset = 0;
-          let artifactId: string | undefined;
-          let emptyChunkSent = false;
-          while (offset < bytes.byteLength || (bytes.byteLength === 0 && !emptyChunkSent)) {
-            const end = Math.min(offset + IMAGE_ARTIFACT_CHUNK_BYTES, bytes.byteLength);
-            const result = await adapter.stageRenderedImageChunk({
-              operationId: publishOperationId,
-              fileName,
-              byteLength: bytes.byteLength,
-              contentDigest,
-              offset,
-              dataBase64: encodeBase64(bytes.subarray(offset, end)),
-            });
-            artifactId = result.artifactId;
-            if (!Number.isSafeInteger(result.bytesWritten) || result.bytesWritten < offset || result.bytesWritten > bytes.byteLength) {
-              throw new Error("The native image staging receipt returned an invalid offset");
-            }
-            if (result.complete) {
-              if (!result.artifact || result.artifact.artifactId !== result.artifactId || result.artifact.contentDigest !== contentDigest) {
-                throw new Error("The native image staging receipt does not match the rendered snapshot");
-              }
-              publicationArtifactId = result.artifactId;
-              break;
-            }
-            emptyChunkSent = bytes.byteLength === 0;
-            if (bytes.byteLength > 0 && result.bytesWritten <= offset) {
-              throw new Error("The native image staging receipt is incomplete at the declared length");
-            }
-            offset = result.bytesWritten;
-          }
-          if (!publicationArtifactId || !artifactId) throw new Error("The rendered image was not fully staged");
-          setPendingWpPublish({
-            operationId: publishOperationId,
-            renderedRevision,
-            targetPath,
-            fileName,
-            byteLength: bytes.byteLength,
-            resourceId: wpOrigin.resourceId,
-            attachmentId: wpOrigin.attachmentId,
-            contentDigest,
-            artifactId: publicationArtifactId,
-          });
-          await docState.flush();
-        }
-      }
-
       const extension = ext || "png";
       // Save (not Save As) of a Resource's image writes its file in the folder.
-      if (folderMode && !wpOrigin && suggestedName === undefined && targetPath === filePath && !isOutsideFolder(targetPath)) {
+      if (folderMode && !site && suggestedName === undefined && targetPath === filePath && !isOutsideFolder(targetPath)) {
         await adapter.saveImage({ path: targetPath, data: encodeBase64(bytes) });
         knownBase64Ref.current = null;
         editor.markSaved(renderedRevision);
         return true;
       }
-      if (toolMode) {
+      // A site's image goes back to the site; no file is written on this computer.
+      if (toolMode && !site) {
         setSaveNotice("Saving files from the New Tab tool tab is not available in this local build. Add Image Editor to a project as an Applet to save to disk.");
         return false;
       }
-      const saved = await adapter.saveImageWithDialog({
+      const saved = site ? { path: targetPath } : await adapter.saveImageWithDialog({
         defaultFileName: suggestedName ?? pathBasename(targetPath, "image"),
         filters: dialogFilters ?? [{ name: extension.toUpperCase(), extensions: [extension] }],
         data: Array.from(bytes),
       });
       if (!saved || typeof saved.path !== "string") return false;
       const savePath = saved.path;
-      if (folderMode && !wpOrigin) {
+      if (folderMode && !site) {
         // Save As exports a copy; the editor keeps working on the folder's image.
       } else if (savePath !== filePath) {
         knownBase64Ref.current = null;
@@ -1412,40 +1323,34 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
       }
 
       // WP-origin save-back: upload to WordPress + refresh media sync.
-      if (wpOrigin) {
+      if (site) {
         try {
           await adapter.replaceMedia({
-            resourceId: wpOrigin.resourceId,
-            attachmentId: wpOrigin.attachmentId,
+            hostUuid: site.resourceId,
+            attachmentId: site.attachmentId,
             filePath: savePath,
-            artifactId: publicationArtifactId,
-            operationId: publishOperationId,
-            contentDigest: publicationDigest,
+            dataBase64: encodeBase64(bytes),
           });
         } catch (err) {
           console.error("[image-editor] wp.replaceMedia failed:", err);
+          setSaveNotice(`The image was not saved to the site: ${errorText(err)}`);
           return false;
-        }
-        setPendingWpPublish(null);
-        try {
-          await docState.flush();
-        } catch (error) {
-          console.warn("[image-editor] WordPress publish succeeded but its local receipt clear is pending:", error);
         }
         try {
           await adapter.syncContent({
-            hostUuid: wpOrigin.resourceId,
+            hostUuid: site.resourceId,
             originTable: "wp_media",
           });
         } catch {
           console.warn("[image-editor] WordPress publish succeeded; content refresh remains pending.");
         }
+        setSaveNotice("Saved to the site.");
       }
 
       editor.markSaved(renderedRevision);
       return true;
     },
-    [editor, wpOrigin, adapter, pendingWpPublish, setPendingWpPublish, docState, ctx, filePath, setFilePath, toolMode, folderMode, setSaveNotice],
+    [editor, wpOrigin, adapter, filePath, setFilePath, toolMode, folderMode, setSaveNotice],
   );
 
   const writeToFile = useCallback((
@@ -3044,6 +2949,23 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
 
   // ── Onboarding ────────────────────────────────────────────────
 
+  const notice = saveNotice && (
+    <div
+      role="alert"
+      className="page-image-editor__save-notice absolute left-1/2 bottom-6 z-50 -translate-x-1/2 flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm shadow-lg"
+    >
+      <span>{saveNotice}</span>
+      <button
+        type="button"
+        className="opacity-70 hover:opacity-100"
+        aria-label="Dismiss"
+        onClick={() => setSaveNotice(null)}
+      >
+        <X size={14} />
+      </button>
+    </div>
+  );
+
   // Suppress empty-card while filePath is still hydrating from the
   // applet-state bridge. Otherwise a remount with a stored file path
   // briefly flashes "no file selected" before the bridge.get() resolves.
@@ -3070,6 +2992,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
             </Button>
           </div>
         </div>
+        {notice}
       </div>
     );
   }
@@ -3144,22 +3067,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
 
   return (
     <div className="page-image-editor absolute inset-0 bg-background flex flex-col">
-      {saveNotice && (
-        <div
-          role="alert"
-          className="page-image-editor__save-notice absolute left-1/2 bottom-6 z-50 -translate-x-1/2 flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm shadow-lg"
-        >
-          <span>{saveNotice}</span>
-          <button
-            type="button"
-            className="opacity-70 hover:opacity-100"
-            aria-label="Dismiss"
-            onClick={() => setSaveNotice(null)}
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      {notice}
       {/* ── Top Bar ─────────────────────────────────────────────── */}
       <div className="page-image-editor__topbar border-b-[0.5px] border-header-border flex items-center px-2 gap-0.5 shrink-0" style={{ height: "var(--toolbar-height)" }}>
         <ToolBtn icon={Undo2} label="Undo (⌘Z)" onClick={editor.undo} disabled={!editor.canUndo} />

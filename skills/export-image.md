@@ -26,7 +26,7 @@ Render the current layered project to a flat raster format (PNG / JPG / WEBP / A
 5. **Announce.** Call `@rightplace/image-editor.announceContentChanged` with `{ resourceId }` if the export wrote inside the resource's tracked folder.
 
 6. **WordPress integration (optional).** When `wpOrigin` metadata indicates a linked WordPress media item:
-   - `@rightplace/image-editor.replaceMedia` with `{ resourceId, attachmentId, filePath, dataBase64 }` to publish the caller-owned rendered bytes. `filePath` identifies the original image and filename; it does not authorize a filesystem read. The method is default-disabled in the manifest, so confirm with the user first.
+   - `@rightplace/image-editor.replaceMedia` with `{ hostUuid, attachmentId, filePath, dataBase64 }` to put the rendered bytes in place of the media item. `hostUuid` is the WordPress site's Resource id; `filePath` gives the file name and does not authorize a filesystem read. At most about 12 MB. The method is default-disabled in the manifest, so confirm with the user first.
    - `@rightplace/image-editor.syncContent` with `{ hostUuid, originTable: "wp_media" }` to refresh the local mirror.
 
 ## Constraints

@@ -10,8 +10,6 @@ use serde_json::{Map, Value};
 pub enum Kind {
     /// `z.string()` with `.min(min).max(max)` (UTF-16 lengths).
     Str { min: usize, max: usize },
-    /// `z.string().regex(/^[0-9a-f]{64}$/)`
-    Hex64,
     /// `z.number()` with `.int()`, `.min()`, `.max()`.
     Num { min: Option<f64>, max: Option<f64>, int: bool },
     Bool,
@@ -44,9 +42,6 @@ pub const fn string(key: &'static str) -> Field {
 }
 pub const fn opt_string(key: &'static str) -> Field {
     Field { key, kind: Kind::Str { min: 0, max: usize::MAX }, req: Req::Optional }
-}
-pub const fn bounded_string(key: &'static str, min: usize, max: usize) -> Field {
-    Field { key, kind: Kind::Str { min, max }, req: Req::Required }
 }
 pub const fn number(key: &'static str) -> Field {
     Field { key, kind: Kind::Num { min: None, max: None, int: false }, req: Req::Required }
@@ -88,10 +83,6 @@ fn check(kind: Kind, v: &Value) -> Option<Value> {
             let s = v.as_str()?;
             let len = utf16_len(s);
             (len >= min && len <= max).then(|| v.clone())
-        }
-        Kind::Hex64 => {
-            let s = v.as_str()?;
-            (s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).then(|| v.clone())
         }
         Kind::Num { min, max, int } => check_number(v, min, max, int),
         Kind::Bool => v.is_boolean().then(|| v.clone()),

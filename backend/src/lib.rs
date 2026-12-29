@@ -22,7 +22,7 @@ mod schema;
 mod support;
 
 use process::*;
-use publish::{replace_media, stage_rendered_image_chunk, sync_content};
+use publish::{read_site_image, replace_media, sync_content};
 use rp_applet_guest::{BytesParams, BytesValue, Ctx, MethodError};
 use schema::string;
 use serde_json::{json, Value};
@@ -41,8 +41,8 @@ rp_applet_guest::methods! {
     pickImage => pick_image,
     announceContentChanged => announce_content_changed,
     replaceMedia => replace_media,
-    stageRenderedImageChunk => stage_rendered_image_chunk,
     syncContent => sync_content,
+    readSiteImage => read_site_image,
     rotate => op_rotate,
     flipHorizontal => op_flip_horizontal,
     flipVertical => op_flip_vertical,
