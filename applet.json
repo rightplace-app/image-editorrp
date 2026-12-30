@@ -580,7 +580,7 @@
     {
       "name": "@rightplace/image-editor.readFolderImage",
       "category": "files",
-      "permission": "image_editor:read",
+      "permission": "local_folder:read",
       "defaultEnabled": true,
       "description": "Read an image of a Local Folder as base64, for \"Edit in Image Editor\".",
       "handler": "backend",
@@ -617,7 +617,7 @@
     {
       "name": "@rightplace/image-editor.writeFolderImage",
       "category": "files",
-      "permission": "image_editor:write",
+      "permission": "local_folder:write",
       "defaultEnabled": true,
       "description": "Save the edited image over its file in a Local Folder.",
       "handler": "backend",

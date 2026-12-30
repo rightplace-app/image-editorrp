@@ -10,8 +10,8 @@ use serde_json::{json, Map, Value};
 /// The largest file a folder reads or writes in one call.
 const MAX_BASE64: usize = 8 * 1024 * 1024 / 3 * 4 + 4;
 
-/// What the editor opens. A caller of these methods holds the editor's permission, not the folder's,
-/// so they reach pictures only.
+/// What the editor opens. The manifest asks the caller of these methods for the folder's permission
+/// (`local_folder:*`), so the editor's own permission opens nothing here; and they reach pictures only.
 const READS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "avif", "ico", "tif", "tiff"];
 
 fn extension(path: &str) -> String {
