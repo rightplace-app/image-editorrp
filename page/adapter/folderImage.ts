@@ -11,6 +11,8 @@ export interface FolderImageOrigin {
   name: string;
   /** The file as it was read or last saved here, so Save does not cover a change made elsewhere. */
   sha256?: string;
+  /** The file changed while it was open here: only a Save by the person may replace it. */
+  conflict?: true;
 }
 
 export async function sha256OfBase64(base64: string): Promise<string> {

@@ -931,10 +931,10 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
   // ── Image loading ─────────────────────────────────────────────
 
   // Save goes back to where the image came from, so another image must not keep that place.
-  // The folder's file changed while it was open here: only the person may save over it now.
-  const folderConflictRef = useRef(false);
+  /** Which image is open, so a save that ends late does not write its result to the next one. */
+  const openedRef = useRef(0);
   const forgetOrigin = useCallback(() => {
-    folderConflictRef.current = false;
+    openedRef.current += 1;
     setWpOrigin(null);
     setFolderOrigin(null);
   }, [setWpOrigin, setFolderOrigin]);
@@ -1311,6 +1311,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
       targetPath: string,
       suggestedName?: string,
       dialogFilters?: Array<{ name: string; extensions: string[] }>,
+      auto = false,
     ): Promise<boolean> => {
       // Save As exports a copy; only Save goes back to the site.
       const site = suggestedName === undefined ? wpOrigin : null;
@@ -1319,6 +1320,9 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
         setSaveNotice(`${folderFile.name} was not saved: the editor saves PNG, JPEG and WebP files.`);
         return false;
       }
+      // Auto-save never replaces a file whose state here is not known.
+      if (folderFile && auto && (folderFile.conflict || !folderFile.sha256)) return false;
+      const opened = openedRef.current;
       const renderedRevision = editor.historyIndex;
       const ext = targetPath.split(".").pop()?.toLowerCase();
 
@@ -1344,6 +1348,8 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
         return true;
       }
       if (folderFile) {
+        // The picture was taken from the editor while another image was being opened: it is not this file's.
+        if (opened !== openedRef.current) return false;
         const data = encodeBase64(bytes);
         try {
           await adapter.writeFolderImage({
@@ -1351,12 +1357,13 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
             folder: folderFile.folder,
             path: folderFile.path,
             dataBase64: data,
-            ...(folderFile.sha256 ? { expectedSha256: folderFile.sha256 } : {}),
+            // After a conflict the person saw, Save replaces the file.
+            ...(folderFile.sha256 && !folderFile.conflict ? { expectedSha256: folderFile.sha256 } : {}),
           });
         } catch (err) {
           if (changedOnDisk(err)) {
-            folderConflictRef.current = true;
-            setFolderOrigin({ ...folderFile, sha256: undefined });
+            if (opened !== openedRef.current) return false;
+            setFolderOrigin({ ...folderFile, conflict: true });
             setSaveNotice(`${folderFile.name} was changed or removed since you opened it, so it was not saved. Save again to replace it with yours.`);
             return false;
           }
@@ -1364,10 +1371,12 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
           setSaveNotice(`The image was not saved: ${errorText(err)}`);
           return false;
         }
+        const sha256 = await sha256OfBase64(data);
+        // Another image was opened meanwhile: the file is saved, and nothing here is about it any more.
+        if (opened !== openedRef.current) return true;
         // Showing this tab again loads what was saved, not what was opened.
         void queueSourcePersist({ name: folderFile.name, kind: "image", dataBase64: data });
-        folderConflictRef.current = false;
-        setFolderOrigin({ ...folderFile, sha256: await sha256OfBase64(data) });
+        setFolderOrigin({ ...folderFile, sha256, conflict: undefined });
         setSaveNotice("Saved to the folder.");
         editor.markSaved(renderedRevision);
         return true;
@@ -1427,9 +1436,9 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
 
   const writeToFile = useCallback((
     targetPath: string,
-    opts?: { suggestedName?: string; filters?: Array<{ name: string; extensions: string[] }> },
+    opts?: { suggestedName?: string; filters?: Array<{ name: string; extensions: string[] }>; auto?: boolean },
   ): Promise<boolean> => {
-    const run = () => writeToFileNow(targetPath, opts?.suggestedName, opts?.filters);
+    const run = () => writeToFileNow(targetPath, opts?.suggestedName, opts?.filters, opts?.auto);
     const task = saveQueueRef.current.then(run, run);
     saveQueueRef.current = task.then(() => undefined, () => undefined);
     return task;
@@ -1443,9 +1452,8 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
     if (activeTool === "crop" || activeTool === "resize" || activeTool === "rotate") return;
 
     const timer = setInterval(async () => {
-      if (folderConflictRef.current) return;
       try {
-        const saved = await writeToFile(filePath);
+        const saved = await writeToFile(filePath, { auto: true });
         if (saved) setLastAutoSave(Date.now());
       } catch { /* silent fail */ }
     }, autoSaveIntervalSec * 1000);
