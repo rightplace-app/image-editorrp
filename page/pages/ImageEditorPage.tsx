@@ -398,6 +398,7 @@ type CropDragInfo =
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import type { ImageEditorDataSource } from "../adapter/index.js";
 import type { ImportedImage } from "../adapter/types.js";
+import { pictureOf, projectName, sessionOfPicture, takePicture, workKey } from "../lib/toolSession.js";
 import { siteImageOf, type SiteImageOrigin } from "../adapter/siteImage.js";
 import { canSaveOver, changedOnDisk, folderImageOf, sha256OfBase64, type FolderImageOrigin } from "../adapter/folderImage.js";
 
@@ -507,6 +508,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
   const seedLoadedRef = useRef(false);
   /** Set below, once opening an image is defined. */
   const openSiteImageRef = useRef<(image: SiteImageOrigin) => Promise<void>>(async () => {});
+  const openPictureRef = useRef<(copy: string) => Promise<void>>(async () => {});
   const openFolderFileRef = useRef<(image: FolderImageOrigin) => Promise<void>>(async () => {});
   const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const sourceQueueRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -536,6 +538,11 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
         type Seed = { filePath?: string; wpOrigin?: { resourceId: string; attachmentId: number }; embedded?: boolean };
         const workspaces = (ctx.sdk as unknown as { workspaces?: { takeSeed?(): Promise<unknown> } }).workspaces;
         const seed = workspaces?.takeSeed ? ((await workspaces.takeSeed()) as Seed | null | undefined) : null;
+        const picture = folderMode ? pictureOf(seed) : null;
+        if (picture) {
+          await openPictureRef.current(picture);
+          return;
+        }
         const image = siteImageOf(seed);
         if (image) {
           await openSiteImageRef.current(image);
@@ -1200,6 +1207,43 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
     openImage(path);
   }, [adapter, editor, openImage, setFilePath, setSelectionState, setActiveTool]);
 
+  // The tool's tab became this Resource: its picture goes into the Resource's folder.
+  openPictureRef.current = async (copy) => {
+    try {
+      const picture = await takePicture(ctx, copy);
+      const imported = await adapter.importImage({ name: picture.name, data: picture.dataBase64 });
+      await openFolderImage(imported.path);
+    } catch (error) {
+      console.error("[image-editor] The tool's picture was not kept:", error);
+      setSaveNotice(`The picture could not be brought in: ${errorText(error)}`);
+    }
+  };
+
+  // A tool tells RightPlace what is open in it, so that its tab can become a Resource.
+  const { saveProjectToBytes, loaded: pictureLoaded, historyIndex: change, layerRevision } = editor;
+  useEffect(() => {
+    if (!toolMode) return;
+    // An older RightPlace refuses it.
+    const keep = (session: unknown) => void ctx.sdk.workspaces?.keepSession?.(session).catch(() => {});
+    if (!filePath || !pictureLoaded) { keep(null); return; }
+    let live = true;
+    const timer = setTimeout(() => {
+      void (async () => {
+        // As it was opened, the picture is kept already; after a change its layers are kept too.
+        if (change <= 0 && layerRevision === 0) {
+          await sourceQueueRef.current;
+          if (live) keep(sessionOfPicture(sessionId));
+          return;
+        }
+        const project = await saveProjectToBytes(false);
+        if (!project || !live) return;
+        await persistImageSource(ctx, workKey(sessionId), { name: projectName(filePath), kind: "rpimg", dataBase64: bytesToBase64(project) });
+        if (live) keep(sessionOfPicture(workKey(sessionId)));
+      })().catch((error) => console.warn("[image-editor] What is open could not be kept for a Resource:", error));
+    }, 1000);
+    return () => { live = false; clearTimeout(timer); };
+  }, [toolMode, ctx, sessionId, filePath, pictureLoaded, change, layerRevision, saveProjectToBytes]);
+
   // Bring a file chosen in the page (file input or a page drop) into the
   // Resource's folder. Used where the system picker or a desktop drop is not
   // available, such as the page opened in a web browser.
@@ -1295,6 +1339,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
     polySelectPointsRef.current = [];
     forgetOrigin();
     void queueSourceClear();
+    if (toolMode) void clearImageSource(ctx, workKey(sessionId)).catch(() => {});
     updateTabMeta(tabPath, { title: "Image Editor", dirty: false });
   }, [editor, setFilePath, setActiveTool, setSelectionState, tabPath, updateTabMeta, queueSourceClear, forgetOrigin]);
 
