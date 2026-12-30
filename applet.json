@@ -636,6 +636,9 @@
           },
           "dataBase64": {
             "type": "string"
+          },
+          "expectedSha256": {
+            "type": "string"
           }
         },
         "required": [

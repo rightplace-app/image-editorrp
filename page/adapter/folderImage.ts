@@ -1,4 +1,5 @@
-// An image of a Local Folder, opened from there ("Edit in Image Editor").
+// An image of a Local Folder, opened from there. The seed is the one every tool gets for a file:
+// `{ file: { appletId, resourceId, folder, path, name } }`; `appletId` holds the folder.
 
 /** What the folder hands over; the file itself is read here, a seed is too small for it. */
 export interface FolderImageOrigin {
@@ -8,12 +9,25 @@ export interface FolderImageOrigin {
   folder: string;
   path: string;
   name: string;
+  /** The file as it was read or last saved here, so Save does not cover a change made elsewhere. */
+  sha256?: string;
+}
+
+export async function sha256OfBase64(base64: string): Promise<string> {
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Core's refusal of a write whose file is another one now. */
+export function changedOnDisk(error: unknown): boolean {
+  return String((error as { message?: unknown } | null)?.message ?? error).includes("changed on disk");
 }
 
 export function folderImageOf(seed: unknown): FolderImageOrigin | null {
-  const o = (seed as { folderImage?: Partial<FolderImageOrigin> } | null | undefined)?.folderImage;
+  const o = (seed as { file?: Partial<FolderImageOrigin> & { appletId?: unknown } } | null | undefined)?.file;
   const text = (value: unknown): value is string => typeof value === "string" && value !== "";
-  if (!o || !text(o.resourceId) || !text(o.folder) || !text(o.path)) return null;
+  if (!o || o.appletId !== "@rightplace/local-folder" || !text(o.resourceId) || !text(o.folder) || !text(o.path)) return null;
   // The name comes from the path, so what is checked and shown is the file that is written.
   const name = o.path.split(/[\\/]/).pop();
   return name ? { resourceId: o.resourceId, folder: o.folder, path: o.path, name } : null;

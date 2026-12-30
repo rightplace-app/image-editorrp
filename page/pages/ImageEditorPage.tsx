@@ -399,7 +399,7 @@ import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import type { ImageEditorDataSource } from "../adapter/index.js";
 import type { ImportedImage } from "../adapter/types.js";
 import { siteImageOf, type SiteImageOrigin } from "../adapter/siteImage.js";
-import { canSaveOver, folderImageOf, type FolderImageOrigin } from "../adapter/folderImage.js";
+import { canSaveOver, changedOnDisk, folderImageOf, sha256OfBase64, type FolderImageOrigin } from "../adapter/folderImage.js";
 
 interface ImageEditorPageProps {
   ctx: AppletCtx;
@@ -931,7 +931,10 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
   // ── Image loading ─────────────────────────────────────────────
 
   // Save goes back to where the image came from, so another image must not keep that place.
+  // The folder's file changed while it was open here: only the person may save over it now.
+  const folderConflictRef = useRef(false);
   const forgetOrigin = useCallback(() => {
+    folderConflictRef.current = false;
     setWpOrigin(null);
     setFolderOrigin(null);
   }, [setWpOrigin, setFolderOrigin]);
@@ -975,8 +978,9 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
     setSaveNotice(`Opening ${image.name}…`);
     try {
       const data = await adapter.readFolderImage({ hostUuid: image.resourceId, folder: image.folder, path: image.path });
+      const sha256 = await sha256OfBase64(data);
       openImage(image.name, data);
-      setFolderOrigin(image);
+      setFolderOrigin({ ...image, sha256 });
     } catch (error) {
       console.error("[image-editor] Could not read the folder's image:", error);
       setSaveNotice(`${image.name} could not be opened: ${errorText(error)}`);
@@ -1340,20 +1344,30 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
         return true;
       }
       if (folderFile) {
+        const data = encodeBase64(bytes);
         try {
           await adapter.writeFolderImage({
             hostUuid: folderFile.resourceId,
             folder: folderFile.folder,
             path: folderFile.path,
-            dataBase64: encodeBase64(bytes),
+            dataBase64: data,
+            ...(folderFile.sha256 ? { expectedSha256: folderFile.sha256 } : {}),
           });
         } catch (err) {
+          if (changedOnDisk(err)) {
+            folderConflictRef.current = true;
+            setFolderOrigin({ ...folderFile, sha256: undefined });
+            setSaveNotice(`${folderFile.name} was changed or removed since you opened it, so it was not saved. Save again to replace it with yours.`);
+            return false;
+          }
           console.error("[image-editor] The folder's image was not saved:", err);
           setSaveNotice(`The image was not saved: ${errorText(err)}`);
           return false;
         }
         // Showing this tab again loads what was saved, not what was opened.
-        void queueSourcePersist({ name: folderFile.name, kind: "image", dataBase64: encodeBase64(bytes) });
+        void queueSourcePersist({ name: folderFile.name, kind: "image", dataBase64: data });
+        folderConflictRef.current = false;
+        setFolderOrigin({ ...folderFile, sha256: await sha256OfBase64(data) });
         setSaveNotice("Saved to the folder.");
         editor.markSaved(renderedRevision);
         return true;
@@ -1429,6 +1443,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
     if (activeTool === "crop" || activeTool === "resize" || activeTool === "rotate") return;
 
     const timer = setInterval(async () => {
+      if (folderConflictRef.current) return;
       try {
         const saved = await writeToFile(filePath);
         if (saved) setLastAutoSave(Date.now());

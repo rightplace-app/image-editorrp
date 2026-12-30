@@ -2,7 +2,7 @@
 //! The Local Folder Applet reads and writes it: it holds the person's grant for that folder, and
 //! refuses a path outside it.
 
-use crate::schema::{self, string, Field};
+use crate::schema::{self, opt_string, string, Field};
 use crate::support::{prop, R};
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Map, Value};
@@ -56,7 +56,7 @@ pub fn read_folder_image(ctx: &Ctx, params: Value) -> R {
 }
 
 pub fn write_folder_image(ctx: &Ctx, params: Value) -> R {
-    const FIELDS: &[Field] = &[string("hostUuid"), string("folder"), string("path"), string("dataBase64")];
+    const FIELDS: &[Field] = &[string("hostUuid"), string("folder"), string("path"), string("dataBase64"), opt_string("expectedSha256")];
     let mut p = schema::parse(&params, FIELDS)?;
     drop(params);
     let data = p.remove("dataBase64").unwrap_or(Value::Null);
@@ -70,6 +70,9 @@ pub fn write_folder_image(ctx: &Ctx, params: Value) -> R {
     }
     let mut call = target(ctx, &mut p)?;
     call.insert("dataBase64".into(), data);
+    if let Some(sha256) = p.remove("expectedSha256").filter(|v| v.is_string()) {
+        call.insert("expectedSha256".into(), sha256);
+    }
     ctx.op("methods.invoke", json!({ "name": "@rightplace/local-folder.writeFileBase64", "params": call }))?;
     Ok(Value::Null)
 }
