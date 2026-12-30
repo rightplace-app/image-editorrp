@@ -13,9 +13,10 @@ export interface FolderImageOrigin {
 export function folderImageOf(seed: unknown): FolderImageOrigin | null {
   const o = (seed as { folderImage?: Partial<FolderImageOrigin> } | null | undefined)?.folderImage;
   const text = (value: unknown): value is string => typeof value === "string" && value !== "";
-  return o && text(o.resourceId) && text(o.folder) && text(o.path) && text(o.name)
-    ? { resourceId: o.resourceId, folder: o.folder, path: o.path, name: o.name }
-    : null;
+  if (!o || !text(o.resourceId) || !text(o.folder) || !text(o.path)) return null;
+  // The name comes from the path, so what is checked and shown is the file that is written.
+  const name = o.path.split(/[\\/]/).pop();
+  return name ? { resourceId: o.resourceId, folder: o.folder, path: o.path, name } : null;
 }
 
 /** Whether the editor writes this kind of file. Saving another one would put PNG bytes under its name. */

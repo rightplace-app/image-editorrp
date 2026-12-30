@@ -10,6 +10,26 @@ use serde_json::{json, Map, Value};
 /// The largest file a folder reads or writes in one call.
 const MAX_BASE64: usize = 8 * 1024 * 1024 / 3 * 4 + 4;
 
+/// What the editor opens. A caller of these methods holds the editor's permission, not the folder's,
+/// so they reach pictures only.
+const READS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "avif", "ico", "tif", "tiff"];
+
+fn extension(path: &str) -> String {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+    name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default()
+}
+
+/// Whether the base64 text starts as a file of the kind its name says; the kinds the editor writes.
+fn is_picture_of(ext: &str, data: &str) -> bool {
+    match ext {
+        "png" => data.starts_with("iVBORw0KGgo"),
+        "jpg" | "jpeg" => data.starts_with("/9j/"),
+        // "RIFF", four bytes of length, "WEBP": the fourth group of three bytes is "EBP".
+        "webp" => data.starts_with("UklGR") && data.get(12..16) == Some("RUJQ"),
+        _ => false,
+    }
+}
+
 /// The call's own `resourceId` is the Resource the call runs on, so the folder comes as `hostUuid`.
 fn target(ctx: &Ctx, p: &mut Map<String, Value>) -> Result<Map<String, Value>, MethodError> {
     let folder = p.remove("hostUuid").unwrap_or(Value::Null);
@@ -28,6 +48,9 @@ fn target(ctx: &Ctx, p: &mut Map<String, Value>) -> Result<Map<String, Value>, M
 pub fn read_folder_image(ctx: &Ctx, params: Value) -> R {
     const FIELDS: &[Field] = &[string("hostUuid"), string("folder"), string("path")];
     let mut p = schema::parse(&params, FIELDS)?;
+    if !READS.contains(&extension(p["path"].as_str().unwrap_or_default()).as_str()) {
+        return Err(MethodError::new("The Image Editor opens pictures only"));
+    }
     let call = target(ctx, &mut p)?;
     Ok(ctx.op("methods.invoke", json!({ "name": "@rightplace/local-folder.readFileBase64", "params": call }))?)
 }
@@ -42,8 +65,27 @@ pub fn write_folder_image(ctx: &Ctx, params: Value) -> R {
         n if n > MAX_BASE64 => return Err(MethodError::new("The edited image is over 8 MB. Make it smaller first.")),
         _ => {}
     }
+    if !is_picture_of(&extension(p["path"].as_str().unwrap_or_default()), data.as_str().unwrap_or_default()) {
+        return Err(MethodError::new("The Image Editor saves PNG, JPEG and WebP files, each under its own kind of name"));
+    }
     let mut call = target(ctx, &mut p)?;
     call.insert("dataBase64".into(), data);
     ctx.op("methods.invoke", json!({ "name": "@rightplace/local-folder.writeFileBase64", "params": call }))?;
     Ok(Value::Null)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_write_must_be_the_picture_its_name_says() {
+        assert_eq!(extension("/a.b/c\\Photo.PNG"), "png");
+        assert_eq!(extension("/a.png/Makefile"), "");
+        assert!(is_picture_of("png", "iVBORw0KGgo="));
+        assert!(is_picture_of("webp", "UklGRgECAwRXRUJQVlA4IA=="));
+        assert!(!is_picture_of("png", "/9j/4AAQ"));
+        assert!(!is_picture_of("webp", "UklGRgECAwRBVkkgVlA4IA=="));
+        assert!(!is_picture_of("sh", "iVBORw0KGgo="));
+    }
 }

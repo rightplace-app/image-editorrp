@@ -8,6 +8,7 @@ describe("an image handed over by a Local Folder", () => {
   it("takes a whole one and refuses a part of one", () => {
     expect(folderImageOf({ folderImage: { ...image, extra: 1 } })).toEqual(image);
     expect(folderImageOf({ folderImage: { ...image, folder: "" } })).toBeNull();
+    expect(folderImageOf({ folderImage: { ...image, path: "/work/run.sh", name: "a.png" } })?.name).toBe("run.sh");
     expect(folderImageOf({ filePath: "/work/a.png" })).toBeNull();
     expect(folderImageOf(null)).toBeNull();
   });
