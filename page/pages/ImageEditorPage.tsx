@@ -66,6 +66,7 @@ import ImageEditorPanel from "../components/ImageEditorPanel.js";
 import {
   viewportAtom,
   wpOriginAtom,
+  folderOriginAtom,
   activeToolAtom,
   drawSubToolAtom,
   annotateSubToolAtom,
@@ -398,6 +399,7 @@ import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 import type { ImageEditorDataSource } from "../adapter/index.js";
 import type { ImportedImage } from "../adapter/types.js";
 import { siteImageOf, type SiteImageOrigin } from "../adapter/siteImage.js";
+import { canSaveOver, folderImageOf, type FolderImageOrigin } from "../adapter/folderImage.js";
 
 interface ImageEditorPageProps {
   ctx: AppletCtx;
@@ -485,6 +487,9 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
   // Pattern C — per-resource snapshot atom. Cascade-deletes with the resource.
   const wpOrigin = docState.useAtomValue(wpOriginAtom);
   const setWpOrigin = docState.useSetAtom(wpOriginAtom);
+  // The Local Folder file it came from, in the same way.
+  const folderOrigin = docState.useAtomValue(folderOriginAtom);
+  const setFolderOrigin = docState.useSetAtom(folderOriginAtom);
 
   // Embedded mode — set by openers that host the editor inside their own
   // chrome (e.g. WP media's content overlay). Hides the editor's own
@@ -502,6 +507,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
   const seedLoadedRef = useRef(false);
   /** Set below, once opening an image is defined. */
   const openSiteImageRef = useRef<(image: SiteImageOrigin) => Promise<void>>(async () => {});
+  const openFolderFileRef = useRef<(image: FolderImageOrigin) => Promise<void>>(async () => {});
   const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const sourceQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const queueSourcePersist = useCallback((source: PersistedImageSource) => {
@@ -533,6 +539,11 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
         const image = siteImageOf(seed);
         if (image) {
           await openSiteImageRef.current(image);
+          return;
+        }
+        const folderFile = folderImageOf(seed);
+        if (folderFile) {
+          await openFolderFileRef.current(folderFile);
           return;
         }
         if (seed && typeof seed === "object") {
@@ -919,9 +930,16 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
 
   // ── Image loading ─────────────────────────────────────────────
 
+  // Save goes back to where the image came from, so another image must not keep that place.
+  const forgetOrigin = useCallback(() => {
+    setWpOrigin(null);
+    setFolderOrigin(null);
+  }, [setWpOrigin, setFolderOrigin]);
+
   const openImage = useCallback(
     (path: string, knownBase64?: string) => {
       knownBase64Ref.current = knownBase64 ? { path, data: knownBase64 } : null;
+      forgetOrigin();
       setSaveNotice(null);
       setFilePath(path);
       setActiveTool(null);
@@ -934,7 +952,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
       // The backend's import keeps `configJson.filePath` (0.3); the page
       // no longer writes the Resource's config.
     },
-    [sessionId, setSelectionState],
+    [sessionId, setSelectionState, forgetOrigin],
   );
 
   // An image of a WordPress site: read through the site's Applet; Save puts it back there.
@@ -943,11 +961,25 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
     setSaveNotice(`Opening ${name}…`);
     try {
       const data = await adapter.readSiteImage({ resourceId, sourceUrl, name });
-      setWpOrigin({ resourceId, attachmentId });
       openImage(name, data);
+      setWpOrigin({ resourceId, attachmentId });
     } catch (error) {
       console.error("[image-editor] Could not read the site's image:", error);
       setSaveNotice(`${name} could not be opened: ${errorText(error)}`);
+    }
+  };
+
+  // An image of a Local Folder: read through that Applet; Save writes it back there.
+  openFolderFileRef.current = async (image) => {
+    updateTabMeta(tabPath, { title: image.name });
+    setSaveNotice(`Opening ${image.name}…`);
+    try {
+      const data = await adapter.readFolderImage({ hostUuid: image.resourceId, folder: image.folder, path: image.path });
+      openImage(image.name, data);
+      setFolderOrigin(image);
+    } catch (error) {
+      console.error("[image-editor] Could not read the folder's image:", error);
+      setSaveNotice(`${image.name} could not be opened: ${errorText(error)}`);
     }
   };
 
@@ -1212,6 +1244,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
           if (ext === "rpimg") {
             try {
               await editor.loadProjectFromBytes(bytes);
+              forgetOrigin();
               knownBase64Ref.current = { path: selected, data: dataBase64 };
               suppressLoadPathRef.current = selected;
               setFilePath(selected);
@@ -1256,9 +1289,10 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
     selectDragRef.current = null;
     lassoPointsRef.current = [];
     polySelectPointsRef.current = [];
+    forgetOrigin();
     void queueSourceClear();
     updateTabMeta(tabPath, { title: "Image Editor", dirty: false });
-  }, [editor, setFilePath, setActiveTool, setSelectionState, tabPath, updateTabMeta, queueSourceClear]);
+  }, [editor, setFilePath, setActiveTool, setSelectionState, tabPath, updateTabMeta, queueSourceClear, forgetOrigin]);
 
   const handleCloseImage = useCallback(() => {
     if (editor.isDirty) {
@@ -1276,6 +1310,11 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
     ): Promise<boolean> => {
       // Save As exports a copy; only Save goes back to the site.
       const site = suggestedName === undefined ? wpOrigin : null;
+      const folderFile = suggestedName === undefined && !site && folderOrigin?.name === targetPath ? folderOrigin : null;
+      if (folderFile && !canSaveOver(folderFile.name)) {
+        setSaveNotice(`${folderFile.name} was not saved: the editor saves PNG, JPEG and WebP files.`);
+        return false;
+      }
       const renderedRevision = editor.historyIndex;
       const ext = targetPath.split(".").pop()?.toLowerCase();
 
@@ -1297,6 +1336,25 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
       if (folderMode && !site && suggestedName === undefined && targetPath === filePath && !isOutsideFolder(targetPath)) {
         await adapter.saveImage({ path: targetPath, data: encodeBase64(bytes) });
         knownBase64Ref.current = null;
+        editor.markSaved(renderedRevision);
+        return true;
+      }
+      if (folderFile) {
+        try {
+          await adapter.writeFolderImage({
+            hostUuid: folderFile.resourceId,
+            folder: folderFile.folder,
+            path: folderFile.path,
+            dataBase64: encodeBase64(bytes),
+          });
+        } catch (err) {
+          console.error("[image-editor] The folder's image was not saved:", err);
+          setSaveNotice(`The image was not saved: ${errorText(err)}`);
+          return false;
+        }
+        // Showing this tab again loads what was saved, not what was opened.
+        void queueSourcePersist({ name: folderFile.name, kind: "image", dataBase64: encodeBase64(bytes) });
+        setSaveNotice("Saved to the folder.");
         editor.markSaved(renderedRevision);
         return true;
       }
@@ -1350,7 +1408,7 @@ export default function ImageEditorPage({ ctx, adapter, docState, prefsState }: 
       editor.markSaved(renderedRevision);
       return true;
     },
-    [editor, wpOrigin, adapter, filePath, setFilePath, toolMode, folderMode, setSaveNotice],
+    [editor, wpOrigin, folderOrigin, adapter, filePath, setFilePath, toolMode, folderMode, setSaveNotice, queueSourcePersist],
   );
 
   const writeToFile = useCallback((

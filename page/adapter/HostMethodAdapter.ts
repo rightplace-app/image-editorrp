@@ -19,6 +19,8 @@ export function buildAdapter(ctx: AppletCtx): ImageEditorDataSource {
     announceContentChanged: "@rightplace/image-editor.announceContentChanged",
     replaceMedia: "@rightplace/image-editor.replaceMedia",
     syncContent: "@rightplace/image-editor.syncContent",
+    readFolderImage: "@rightplace/image-editor.readFolderImage",
+    writeFolderImage: "@rightplace/image-editor.writeFolderImage",
   });
   return {
     ...verbs,
@@ -46,6 +48,8 @@ export class HostMethodAdapter implements ImageEditorDataSource {
   saveImageWithDialog(a: Parameters<ImageEditorDataSource["saveImageWithDialog"]>[0]) { return this.d.saveImageWithDialog(a); }
   announceContentChanged(a: { resourceId: string }) { return this.d.announceContentChanged(a); }
   readSiteImage(a: Parameters<ImageEditorDataSource["readSiteImage"]>[0]) { return this.d.readSiteImage(a); }
+  readFolderImage(a: Parameters<ImageEditorDataSource["readFolderImage"]>[0]) { return this.d.readFolderImage(a); }
+  writeFolderImage(a: Parameters<ImageEditorDataSource["writeFolderImage"]>[0]) { return this.d.writeFolderImage(a); }
   replaceMedia(a: Parameters<ImageEditorDataSource["replaceMedia"]>[0]) { return this.d.replaceMedia(a); }
   syncContent(a: { hostUuid: string; originTable: string; fields?: unknown }) { return this.d.syncContent(a); }
 }

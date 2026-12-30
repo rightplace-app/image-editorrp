@@ -15,6 +15,7 @@ import {
 import {
   viewportAtom,
   wpOriginAtom,
+  folderOriginAtom,
   activeToolAtom,
   drawSubToolAtom,
   annotateSubToolAtom,
@@ -36,6 +37,7 @@ export function useDocAppletState(
       atoms: {
         viewport: viewportAtom,
         wpOrigin: wpOriginAtom,
+        folderOrigin: folderOriginAtom,
         activeTool: activeToolAtom,
         drawSubTool: drawSubToolAtom,
         annotateSubTool: annotateSubToolAtom,

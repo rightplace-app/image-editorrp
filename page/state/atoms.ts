@@ -5,7 +5,7 @@
 // Two distinct snapshots:
 //   - Doc snapshot   — keyed `image-editor:doc:<sessionId>`, per-resource.
 //                      Cascade-deletes with the resource.
-//                      Atoms: viewport, wpOrigin, activeTool, draw/annotate/select sub-tools.
+//                      Atoms: viewport, wpOrigin, folderOrigin, activeTool, draw/annotate/select sub-tools.
 //   - Prefs snapshot — keyed `image-editor:prefs`, global (no resourceId).
 //                      Atoms: brush / shape / annotate / text / select / fill / gradient /
 //                      general (showRulers handled separately via `useStatefulId`).
@@ -17,6 +17,7 @@
 
 import { atom } from "jotai";
 
+import type { FolderImageOrigin } from "../adapter/folderImage.js";
 import type {
   ActiveTool,
   AnnotateSubTool,
@@ -38,6 +39,9 @@ export interface WpOrigin {
   attachmentId: number;
 }
 export const wpOriginAtom = atom<WpOrigin | null>(null);
+
+/** The Local Folder file the image came from; Save writes it back there. */
+export const folderOriginAtom = atom<FolderImageOrigin | null>(null);
 
 /** Per-resource active tool — replaces the cross-instance global atom of
  *  the same shape in `stores/imageEditorAtoms.ts`. The global atom is

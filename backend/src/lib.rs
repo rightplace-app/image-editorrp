@@ -15,12 +15,14 @@
 //! refuses an undeclared export).
 
 mod engine;
+mod folder;
 mod process;
 mod root;
 mod publish;
 mod schema;
 mod support;
 
+use folder::{read_folder_image, write_folder_image};
 use process::*;
 use publish::{read_site_image, replace_media, sync_content};
 use rp_applet_guest::{BytesParams, BytesValue, Ctx, MethodError};
@@ -43,6 +45,8 @@ rp_applet_guest::methods! {
     replaceMedia => replace_media,
     syncContent => sync_content,
     readSiteImage => read_site_image,
+    readFolderImage => read_folder_image,
+    writeFolderImage => write_folder_image,
     rotate => op_rotate,
     flipHorizontal => op_flip_horizontal,
     flipVertical => op_flip_vertical,

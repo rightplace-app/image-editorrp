@@ -25,6 +25,10 @@ export interface ImageEditorDataSource {
   announceContentChanged(args: { resourceId: string }): Promise<void>;
   /** Read an image of a WordPress site's media library, through the site's own Applet, as base64. */
   readSiteImage(args: { resourceId: string; sourceUrl: string; name: string }): Promise<string>;
+  /** Read an image of a Local Folder, through that Applet, as base64. `hostUuid` is the folder's Resource. */
+  readFolderImage(args: { hostUuid: string; folder: string; path: string }): Promise<string>;
+  /** Save the edited image over its file in the Local Folder. */
+  writeFolderImage(args: { hostUuid: string; folder: string; path: string; dataBase64: string }): Promise<null>;
   /** Replace a WordPress media attachment with a new file. */
   replaceMedia(args: {
     /** The site. Not `resourceId`: in a page's call that is the Resource the call runs on. */

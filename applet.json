@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "runtime": "portable",
   "id": "@rightplace/image-editor",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "name": "Image Editor",
   "author": "RightPlace Team",
   "icon": "Image",
@@ -20,6 +20,8 @@
     "image_editor:delete",
     "image_editor:publish",
     "events:emit",
+    "local_folder:read",
+    "local_folder:write",
     "wordpress:write",
     "wordpress:sync",
     "resources:read",
@@ -91,6 +93,13 @@
         "readMediaFile",
         "replaceMediaBytes",
         "wpContentSync"
+      ]
+    },
+    {
+      "applet": "@rightplace/local-folder",
+      "methods": [
+        "readFileBase64",
+        "writeFileBase64"
       ]
     }
   ],
@@ -567,6 +576,84 @@
         "kind:action",
         "safety:write"
       ]
+    },
+    {
+      "name": "@rightplace/image-editor.readFolderImage",
+      "category": "files",
+      "permission": "image_editor:read",
+      "defaultEnabled": true,
+      "description": "Read an image of a Local Folder as base64, for \"Edit in Image Editor\".",
+      "handler": "backend",
+      "scope": "global",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "hostUuid": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostUuid",
+          "folder",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "string"
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ],
+      "maxResultBytes": 16777216
+    },
+    {
+      "name": "@rightplace/image-editor.writeFolderImage",
+      "category": "files",
+      "permission": "image_editor:write",
+      "defaultEnabled": true,
+      "description": "Save the edited image over its file in a Local Folder.",
+      "handler": "backend",
+      "scope": "global",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "hostUuid": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "dataBase64": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostUuid",
+          "folder",
+          "path",
+          "dataBase64"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "null"
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write"
+      ],
+      "maxParamsBytes": 16777216
     },
     {
       "name": "@rightplace/image-editor.readSiteImage",
