@@ -33,8 +33,10 @@ fn is_picture_of(ext: &str, data: &str) -> bool {
 /// The call's own `resourceId` is the Resource the call runs on, so the folder comes as `hostUuid`.
 fn target(ctx: &Ctx, p: &mut Map<String, Value>) -> Result<Map<String, Value>, MethodError> {
     let folder = p.remove("hostUuid").unwrap_or(Value::Null);
-    let rows = ctx.op("resources.listByType", json!({ "resourceType": "folder" }))?;
-    let known = rows.as_array().is_some_and(|list| list.iter().any(|row| row.is_object() && folder.is_string() && *prop(row, "id") == folder));
+    // A folder open in a Local Folder tool tab is no Resource: Core answers for it, and only while that tab has it.
+    let in_tool_tab = folder.as_str().is_some_and(|id| id.starts_with("tool:@rightplace/local-folder:"));
+    let rows = if in_tool_tab { Value::Null } else { ctx.op("resources.listByType", json!({ "resourceType": "folder" }))? };
+    let known = in_tool_tab || rows.as_array().is_some_and(|list| list.iter().any(|row| row.is_object() && folder.is_string() && *prop(row, "id") == folder));
     if !known {
         return Err(MethodError::new("The Local Folder of this image is not available to this account"));
     }
